@@ -21,8 +21,10 @@ android {
 
 chaquopy {
     defaultConfig {
-        version = "17.2.0"
-        abiFilters += listOf("arm64-v8a", "x86_64")
+        version = (findProperty("chaquopy.version") as String?) ?: "3.10"
+        android.defaultConfig.ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
         pip {
             install("requests")
             install("urllib3")
