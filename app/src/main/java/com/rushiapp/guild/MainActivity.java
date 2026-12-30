@@ -1170,7 +1170,7 @@ public class MainActivity extends Activity {
                             + "button{margin-top:18px;width:100%;padding:14px;border:0;border-radius:12px;background:linear-gradient(100deg,#4F46E5,#7C3AED);color:#fff;font-weight:700;letter-spacing:.08em;font-size:13px}"
                             + "</style></head><body><div class='t'>NEXVO MODS</div><h1>" + escHtml(str) + "</h1>"
                             + "<pre>" + escHtml(str2) + "</pre>"
-                            + "<button onclick="try{NexvoBridge.retry()}catch(e){}">RETRY</button></body></html>";
+                            + "<button onclick='try{NexvoBridge.retry()}catch(e){}'>RETRY</button></body></html>";
                     webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
                 } catch (Throwable th) {
                     Log.e(TAG, "fallback page fail", th);
