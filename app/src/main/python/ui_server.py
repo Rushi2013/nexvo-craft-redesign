@@ -507,6 +507,26 @@ class LauncherController:
         self.push_log(f"[i] Delete: {len(removed)} account(s) pool se hata diye")
         return len(removed)
 
+    def unban_uids(self, uids):
+        """Manual import: agar user wahi IDs wapas la raha hai jo pehle banned
+        list me chale gaye the, to unhe unban karke add karne do."""
+        want = {str(u) for u in (uids or []) if u}
+        if not want:
+            return 0
+        hit = set()
+        with self.lock:
+            hit = want & set(self.banned_uids)
+            if hit:
+                self.banned_uids -= hit
+        if hit:
+            try:
+                with open(self.banned_path, "w", encoding="utf-8") as f:
+                    json.dump(sorted(self.banned_uids), f, indent=2)
+            except Exception:
+                pass
+            self.push_log(f"[i] Import: {len(hit)} purane banned IDs unban ho gaye")
+        return len(hit)
+
     def clear_logs(self):
         """UI ka Clear Logs button — sirf log buffer saaf hota hai,
         accounts / running bots par koi asar nahi."""
@@ -1352,7 +1372,7 @@ CONTROLLER = LauncherController()
 # (accounts.json) me merge ho jate hain — phir START dabao to launch.
 _gen_lock = threading.Lock()
 _gen_thread = None
-GEN_NAME_PREFIX = "NEXVO"
+GEN_NAME_PREFIX = "Rushi"
 REGION_NAMES = {
     "IND": "India", "BD": "Bangladesh", "ID": "Indonesia", "SG": "Singapore",
     "PK": "Pakistan", "ME": "Middle East", "VN": "Vietnam", "TH": "Thailand",
@@ -1743,6 +1763,11 @@ class UIHandler(BaseHTTPRequestHandler):
             if not isinstance(entries, list):
                 self._send_json(400, {"ok": False, "error": "Expected a list of accounts"})
                 return
+            if _manual and entries:
+                try:
+                    CONTROLLER.unban_uids([str(e.get("uid") or "") for e in entries if isinstance(e, dict)])
+                except Exception:
+                    pass
             result = CONTROLLER.set_accounts(entries, skip_jwt=_manual)
             # POWER: poora accounts list har chunk pe wapas nahi bhejte
             # (2631 IDs = 430KB per chunk waste). UI last me ek baar

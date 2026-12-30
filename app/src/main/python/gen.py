@@ -593,16 +593,17 @@ def _next_nexvo_name(prefix="NEXVO"):
             _scan_name_counter_locked()
             _NAME_READY = True
         _NAME_COUNTER += 1
-    # v5.7: chhote mix-case naam — NexvoFCF / Nexvo87g / nexvo5ghs.
-    # (NEXVO + 6 char = 11 char naam game ke naam-limit me fit nahi hota tha -> MR-no-id)
-    heads = ("Nexvo", "Nexvo", "Nexvo", "nexvo", "nexvo", "NEXVO")
+    # Naam style: Rushi1234 / Rushi7281 — prefix + 4 digit unique number.
+    # (12 char se lamba naam Garena reject karta hai -> MR-no-id)
+    cap = stem.capitalize()
+    # user ko "Rushi1234" style chahiye — mostly capital R, kabhi lowercase
+    heads = (cap, cap, cap, cap, cap, cap, cap, stem.lower())
     head = random.choice(heads)
-    suffix = "".join(random.choice(_NAME_MIX) for _ in range(random.choice((3, 3, 4))))
-    out = (head + suffix)[:9]
-    # kabhi kabhi all-digit suffix (Nexvo872) — aur variety
-    if random.random() < 0.30:
-        out = head + "".join(random.choice("0123456789") for _ in range(3))
-    return out[:9]
+    with _NAME_LOCK:
+        _NAME_COUNTER += 1
+        _seq = _NAME_COUNTER
+    number = 1000 + (_seq % 9000)
+    return (head + str(number))[:12]
 
 
 def generate_random_name(prefix="NEXVO"):

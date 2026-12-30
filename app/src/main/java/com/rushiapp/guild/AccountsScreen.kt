@@ -371,12 +371,38 @@ class AccountsScreen(a: MainActivity) : Screen(a) {
         g.set(GlyphView.G.UPLOAD, p.accent1)
         val gs = c.dp(30f)
         chirpAdd(chip, g, gs)
-        val info = UI.text(c, "Tap karke file choose karo", 12f, p.muted)
+        val info = UI.text(c, "Tap karke koi bhi .json file choose karo", 12f, p.muted)
         info.gravity = Gravity.CENTER
         chip.addView(info)
         chip.isClickable = true
         chip.setOnClickListener { pickFile() }
         body.addView(chip)
+        body.addView(UI.gap(c, 10f))
+
+        val pasteBtn = PillButton(c, p)
+        pasteBtn.style("ghost")
+        pasteBtn.setLabel("JSON clipboard se paste karo")
+        pasteBtn.setGlyph(GlyphView.G.COPY)
+        pasteBtn.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, c.dp(46f)
+        )
+        pasteBtn.setOnClickListener {
+            try {
+                val cm = c.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as android.content.ClipboardManager
+                val clip = cm.primaryClip
+                val txt = if (clip != null && clip.itemCount > 0)
+                    clip.getItemAt(0).coerceToText(c).toString() else ""
+                if (txt.isBlank()) {
+                    a.toast("Clipboard khali hai", false)
+                    return@setOnClickListener
+                }
+                applyParsed(ImportParser.parse(txt), "clipboard")
+            } catch (e: Exception) {
+                a.toast("Paste fail", false)
+            }
+        }
+        body.addView(pasteBtn)
         body.addView(UI.gap(c, 14f))
         val confirm = PillButton(c, p)
         confirm.setLabel("Import Accounts")
@@ -403,13 +429,21 @@ class AccountsScreen(a: MainActivity) : Screen(a) {
                 confirm.isEnabled = true
                 confirm.dim(false)
                 if (code / 100 == 2 && o != null) {
-                    val added = o.optInt("added", arr.length())
+                    val added = o.optInt("added", 0)
                     val dup = o.optInt("skipped_duplicates", 0)
-                    a.toast(added.toString() + " accounts import ho gaye" +
-                        (if (dup > 0) " · " + dup + " duplicate skip" else ""), true)
-                    d.dismiss()
+                    val ban = o.optInt("skipped_banned", 0)
+                    val total = o.optInt("count", 0)
+                    if (added > 0) {
+                        a.toast(added.toString() + " accounts import ho gaye · total " + total +
+                            (if (dup > 0) " · " + dup + " duplicate" else ""), true)
+                        d.dismiss()
+                        importTarget = null
+                    } else {
+                        a.toast("Kuch add nahi hua" +
+                            (if (dup > 0) " · " + dup + " duplicate" else "") +
+                            (if (ban > 0) " · " + ban + " banned" else ""), false)
+                    }
                     refresh()
-                    importTarget = null
                 } else {
                     a.toast("Import fail", false)
                 }
@@ -445,60 +479,130 @@ class AccountsScreen(a: MainActivity) : Screen(a) {
             a.toast("File read nahi hui", false)
             return
         }
-        val parsed = parseAccounts(text)
+        applyParsed(ImportParser.parse(text), "file")
+    }
+
+    private fun applyParsed(parsed: JSONArray, from: String) {
         if (parsed.length() == 0) {
-            a.toast("File me koi account nahi mila", false)
+            a.toast("Is " + from + " me koi account nahi mila (uid + password chahiye)", false)
             return
         }
         importTarget = parsed
-        a.toast(parsed.length().toString() + " accounts file me mile — ab Import dabao")
-    }
-
-    private fun parseAccounts(raw: String): JSONArray {
-        val out = JSONArray()
-        try {
-            val trimmed = raw.trim()
-            if (trimmed.startsWith("[")) {
-                val arr = JSONArray(trimmed)
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    if (o.optString("uid", "").isNotEmpty()) out.put(o)
-                }
-                return out
-            }
-            val root = JSONObject(trimmed)
-            val keys = arrayOf("accounts", "data", "users", "fleet", "ids", "list")
-            for (k in keys) {
-                val arr = root.optJSONArray(k)
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        if (o.optString("uid", "").isNotEmpty()) out.put(o)
-                    }
-                    if (out.length() > 0) return out
-                }
-            }
-            if (root.has("uid")) {
-                out.put(root)
-                return out
-            }
-            val it = root.keys()
-            while (it.hasNext()) {
-                val k = it.next()
-                if (k.startsWith("__")) continue
-                val v = root.optString(k, "")
-                if (v.isNotEmpty()) {
-                    val o = JSONObject()
-                    o.put("uid", k)
-                    o.put("password", v)
-                    out.put(o)
-                }
-            }
-        } catch (e: Exception) { }
-        return out
+        var msg = parsed.length().toString() + " accounts mile — ab Import dabao"
+        if (parsed.length() > 0) {
+            val first = parsed.optJSONObject(0)
+            val name = first?.optString("ingame_name", "") ?: ""
+            if (name.isNotBlank()) msg += " (" + name + "…)"
+        }
+        a.toast(msg)
     }
 
     companion object {
         const val REQ_PICK = 4321
+    }
+}
+
+
+/** Any .json / .txt file se accounts nikalta hai — flexible shapes. */
+private class ImportParser {
+
+    private val out = JSONArray()
+    private val seen = HashSet<String>()
+
+    companion object {
+        fun parse(raw: String): JSONArray = ImportParser().run(raw)
+    }
+
+    private fun push(uidRaw: String?, pwdRaw: String?, extra: JSONObject?) {
+        val uid = (uidRaw ?: "").trim()
+        val pwd = (pwdRaw ?: "").trim()
+        if (uid.isEmpty() || pwd.isEmpty()) return
+        if (!seen.add(uid)) return
+        val o = JSONObject()
+        try {
+            o.put("uid", uid)
+            o.put("password", pwd)
+            if (extra != null) {
+                for (k in arrayOf("region", "ingame_name", "nickname", "account_id", "game_uid", "honour_score")) {
+                    if (extra.has(k) && extra.optString(k, "").isNotBlank()) o.put(k, extra.get(k))
+                }
+            }
+        } catch (e: Exception) { }
+        out.put(o)
+    }
+
+    private fun fromString(txt: String) {
+        val line = txt.trim()
+        if (line.isEmpty()) return
+        val parts = line.split(':', '|', ',', ';', '=', ' ')
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size >= 2) push(parts[0], parts[1], null)
+    }
+
+    private fun fromArray(arr: JSONArray) {
+        for (i in 0 until arr.length()) {
+            val el = arr.opt(i)
+            when (el) {
+                is JSONObject -> fromObject(el, true)
+                is String -> fromString(el)
+            }
+        }
+    }
+
+    private fun fromObject(o: JSONObject, nested: Boolean) {
+        val uid = o.optString("uid").ifBlank { o.optString("user") }
+            .ifBlank { o.optString("login_uid") }.ifBlank { o.optString("game_uid") }
+            .ifBlank { o.optString("account") }
+        val pwd = o.optString("password").ifBlank { o.optString("pass") }
+            .ifBlank { o.optString("pwd") }.ifBlank { o.optString("passwd") }
+        if (uid.isNotBlank() && pwd.isNotBlank()) {
+            push(uid, pwd, o)
+            return
+        }
+        if (nested) return
+        val keys = listOf(
+            "accounts", "data", "users", "items", "list", "records", "results",
+            "fleet", "ids", "accounts_list"
+        )
+        for (k in keys) {
+            val arr = o.optJSONArray(k)
+            if (arr != null) {
+                fromArray(arr)
+                if (out.length() > 0) return
+            }
+        }
+        val it = o.keys()
+        while (it.hasNext()) {
+            val k = it.next()
+            if (k.startsWith("__")) continue
+            when (val v = o.opt(k)) {
+                is String -> fromString(k + ":" + v)
+                is JSONObject -> {
+                    val pw = v.optString("password").ifBlank { v.optString("pass") }
+                        .ifBlank { v.optString("pwd") }
+                    if (pw.isNotBlank()) push(k, pw, v) else fromObject(v, true)
+                }
+                is JSONArray -> fromArray(v)
+            }
+        }
+    }
+
+    fun run(raw: String): JSONArray {
+        try {
+            val trimmed = raw.trim().trimStart('\uFEFF')
+            if (trimmed.isEmpty()) return out
+            if (trimmed.startsWith("[")) {
+                fromArray(JSONArray(trimmed))
+                return out
+            }
+            if (trimmed.startsWith("{")) {
+                fromObject(JSONObject(trimmed), false)
+                if (out.length() > 0) return out
+            }
+        } catch (e: Exception) { }
+        try {
+            for (line in raw.split('\n')) fromString(line)
+        } catch (e: Exception) { }
+        return out
     }
 }

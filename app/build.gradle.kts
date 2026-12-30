@@ -10,7 +10,7 @@ android {
         applicationId = "com.rushiapp.guild"
         minSdk = 24
         targetSdk = 34
-        versionCode = 37
+        versionCode = 38
         versionName = "1.0"
     }
     compileOptions {
