@@ -72,7 +72,7 @@ object Engine {
                 lastError = lastPyError(entry).ifBlank { "Python server start nahi hua" }
                 booting = false
                 done(false)
-                return
+                return false
             }
 
             port = p
