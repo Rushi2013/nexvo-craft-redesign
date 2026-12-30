@@ -3,7 +3,7 @@ package a;
 import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.widget.LinearLayout;
-import com.nexvo.craftland.MainActivity;
+import com.rushiapp.guild.MainActivity;
 import org.json.JSONObject;
 
 /* JADX INFO: loaded from: classes.dex */

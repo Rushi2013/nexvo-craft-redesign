@@ -5,7 +5,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import android.widget.Toast;
-import com.nexvo.craftland.MainActivity;
+import com.rushiapp.guild.MainActivity;
 
 /* JADX INFO: loaded from: classes.dex */
 public final class j extends WebChromeClient {

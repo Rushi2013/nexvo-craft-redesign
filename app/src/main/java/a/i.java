@@ -4,7 +4,7 @@ import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import com.nexvo.craftland.MainActivity;
+import com.rushiapp.guild.MainActivity;
 
 /* JADX INFO: loaded from: classes.dex */
 public final class i extends WebViewClient {

@@ -2,7 +2,7 @@ package a;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
-import com.nexvo.craftland.NexvoKeepAliveService;
+import com.rushiapp.guild.NexvoKeepAliveService;
 
 /* JADX INFO: loaded from: classes.dex */
 public abstract /* synthetic */ class b {
