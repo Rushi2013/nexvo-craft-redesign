@@ -4,9 +4,16 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      extract_reference:
+        description: "Download+extract reference APK from Refrence release"
+        type: choice
+        default: "no"
+        options: ["no", "yes"]
 
 jobs:
   build:
+    if: ${{ inputs.extract_reference != 'yes' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -35,3 +42,105 @@ jobs:
           name: nexvo-mods-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+  extract-reference:
+    if: ${{ inputs.extract_reference == 'yes' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Download reference APK from release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p ref
+          gh release download Refrence --repo "$GITHUB_REPOSITORY" --pattern "*.apk" --dir ref --clobber
+          ls -la ref
+          file ref/*.apk || true
+
+      - name: Extract APK container
+        run: |
+          mkdir -p ref/apk ref/out
+          cd ref
+          for f in *.apk; do unzip -o -q "$f" -d apk; done
+          unzip -l *.apk > out/00-listing.txt || true
+          echo "=== top level ===" >> out/00-listing.txt
+          find apk -maxdepth 2 -type d | sort >> out/00-listing.txt
+          echo "=== biggest files ===" >> out/00-listing.txt
+          find apk -type f -printf '%s %p\n' | sort -rn | head -50 >> out/00-listing.txt
+
+      - name: Unpack nested python/assets zips
+        run: |
+          cd ref
+          i=0
+          find apk/assets apk/root -type f \( -name "*.zip" -o -name "*.imy" -o -name "*.jar" \) 2>/dev/null | while read -r z; do
+            i=$((i+1))
+            d="apk/UNZIP_$(basename "$z" .zip)"
+            mkdir -p "$d"
+            unzip -o -q "$z" -d "$d" 2>/dev/null || true
+            echo "unzipped $z -> $d"
+          done
+          find apk -path "*UNZIP*" -type f | sed 's|apk/||' > out/01-nested-listing.txt || true
+
+      - name: Copy text sources out
+        run: |
+          cd ref
+          mkdir -p out/files
+          find apk -type f \( -name "*.py" -o -name "*.pyc" -o -name "*.json" -o -name "*.txt" -o -name "*.xml" -o -name "*.yml" -o -name "*.yaml" -o -name "*.js" -o -name "*.html" -o -name "*.css" -o -name "*.md" -o -name "*.csv" -o -name "*.ini" -o -name "*.cfg" -o -name "*.toml" -o -name "*.kt" -o -name "*.java" -o -name "*.smali" -o -name "*.properties" -o -name "*.so.txt" \) -size -1500k | while read -r f; do
+            rel="${f#apk/}"
+            mkdir -p "out/files/$(dirname "$rel")"
+            cp "$f" "out/files/$rel" 2>/dev/null || true
+          done
+          du -sh out/files || true
+          find out/files -type f | wc -l
+
+      - name: Shared object + ABI listing
+        run: |
+          cd ref
+          find apk -name "*.so" -printf '%s %p\n' | sort -rn > out/02-native-libs.txt || true
+
+      - name: Dump readable strings from dex/native
+        run: |
+          cd ref
+          : > out/03-dex-strings.txt
+          for d in apk/classes*.dex; do
+            [ -f "$d" ] || continue
+            echo "### $d" >> out/03-dex-strings.txt
+            strings -n 4 "$d" | grep -Ei 'https?://|\.json|\.py|/api|glory|honour|honor|guild|match|token|jwt|like|uid|craft|script|python|websocket|ws://|firebase|supabase|board|score' >> out/03-dex-strings.txt || true
+          done
+          for d in $(find apk/lib -name "*.so" 2>/dev/null | head -5); do
+            echo "### $d" >> out/04-native-strings.txt
+            strings -n 5 "$d" | grep -Ei 'https?://|/api|glory|honour|guild|match|token|jwt' >> out/04-native-strings.txt || true
+          done
+          wc -l out/03-dex-strings.txt out/04-native-strings.txt || true
+
+      - name: Manifest info
+        run: |
+          cd ref
+          (aapt dump badging *.apk 2>/dev/null || true) > out/05-badging.txt
+          (aapt dump xmltree *.apk AndroidManifest.xml 2>/dev/null || true) > out/06-manifest.txt
+          head -40 out/05-badging.txt || true
+
+      - name: Trim output size
+        run: |
+          cd ref/out
+          du -sh . || true
+          rm -rf files/assets/chaquopy/*.zip 2>/dev/null || true
+          find . -type f -size +2M -delete || true
+          du -sh . || true
+          cd .. && rm -rf apk
+
+      - name: Commit extracted reference
+        run: |
+          rm -rf refrence-app/extracted
+          mkdir -p refrence-app
+          cp -r ref/out refrence-app/extracted
+          rm -rf ref
+          git config user.name "reference-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A refrence-app
+          git commit -m "chore(reference): extract Guild Glory reference APK assets/scripts for analysis" || echo "nothing to commit"
+          git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || true
+          git push origin "HEAD:${GITHUB_REF_NAME}"
