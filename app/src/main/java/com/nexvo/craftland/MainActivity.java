@@ -88,46 +88,47 @@ public class MainActivity extends Activity {
     private static final String TG_CHAT_ENC = "kbcafbebkd";
     private static final String TG_LINK = "https://t.me/NexvoMods01";
     private static final String TG_TOKEN_ENC = "";
-    private Button blockBtn;
-    private TextView blockDate;
-    private TextView blockMsg;
-    private TextView blockTitle;
-    private LinearLayout blocker;
-    private ValueCallback<Uri[]> filePathCallback;
-    private SharedPreferences guardSp;
-    private ProgressBar progressBar;
-    private View splash;
-    private TextView statusText;
-    private WebView webView;
-    private boolean bootStarted = false;
-    private boolean floatOn = false;
+    /* JADX INFO: Access modifiers changed from: package-private */
+    public Button blockBtn;
+    public TextView blockDate;
+    public TextView blockMsg;
+    public TextView blockTitle;
+    public LinearLayout blocker;
+    public ValueCallback<Uri[]> filePathCallback;
+    public SharedPreferences guardSp;
+    public ProgressBar progressBar;
+    public View splash;
+    public TextView statusText;
+    public WebView webView;
+    public boolean bootStarted = false;
+    public boolean floatOn = false;
     private boolean pendingFloatReq = false;
-    private boolean tamperWatchOn = false;
+    public boolean tamperWatchOn = false;
     private String cfgExpiry = TG_TOKEN_ENC;
     private String cfgExpiryTitle = "LICENSE EXPIRED";
     private String cfgExpiryMsg = "Nexvo Mods subscription expired on {date}.\nContact @NexvoMods01 on Telegram to renew.";
-    private String cfgTgLink = TG_LINK;
-    private String cfgButtonText = "CONTACT @NEXVOMODS01";
+    public String cfgTgLink = TG_LINK;
+    public String cfgButtonText = "CONTACT @NEXVOMODS01";
     private boolean cfgLock = false;
     private String cfgLockTitle = "SERVICE PAUSED";
     private String cfgLockMsg = "Nexvo Mods is paused right now.\nJoin @NexvoMods01 on Telegram for updates.";
     private String cfgAnnounce = TG_TOKEN_ENC;
-    private final Handler uiHandler = new Handler(Looper.getMainLooper());
-    private volatile boolean pageLoaded = false;
-    private int serverPort = 0;
-    private String userId = TG_TOKEN_ENC;
-    private long lastPingAt = 0;
-    private volatile boolean alive = true;
+    public final Handler uiHandler = new Handler(Looper.getMainLooper());
+    public volatile boolean pageLoaded = false;
+    public int serverPort = 0;
+    public String userId = TG_TOKEN_ENC;
+    public long lastPingAt = 0;
+    public volatile boolean alive = true;
     private volatile boolean hbStarted = false;
-    private volatile boolean hasStateReport = false;
-    private volatile boolean stRunning = false;
-    private volatile boolean stGenerating = false;
-    private volatile int stJoined = 0;
-    private volatile int stAccounts = 0;
-    private volatile int stAvailable = 0;
-    private volatile int stInMatch = 0;
-    private volatile int stOnline = 0;
-    private boolean blockRetry = false;
+    public volatile boolean hasStateReport = false;
+    public volatile boolean stRunning = false;
+    public volatile boolean stGenerating = false;
+    public volatile int stJoined = 0;
+    public volatile int stAccounts = 0;
+    public volatile int stAvailable = 0;
+    public volatile int stInMatch = 0;
+    public volatile int stOnline = 0;
+    public boolean blockRetry = false;
 
     private void applyCfgObj(JSONObject jSONObject) {
         String strTrim = jSONObject.optString("expiry_date", TG_TOKEN_ENC).trim();
@@ -920,11 +921,9 @@ public class MainActivity extends Activity {
             try {
                 Log.i(str4, "tg ping -> " + responseCode);
             } catch (Throwable th) {
-                th = th;
                 Log.e(str4, "tg ping fail", th);
             }
         } catch (Throwable th2) {
-            th = th2;
             str4 = str3;
         }
     }
