@@ -1,0 +1,223 @@
+Archive:  Guild.Glory.Pro.Max.V4.apk
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+       56  1980-01-01 00:00   META-INF/com/android/build/gradle/app-metadata.properties
+       46  1980-01-01 00:00   META-INF/version-control-info.textproto
+     4037  1980-01-01 00:00   assets/dexopt/baseline.prof
+      480  1980-01-01 00:00   assets/dexopt/baseline.profm
+  2144448  1980-01-01 00:00   classes.dex
+    10096  1980-01-01 00:00   lib/arm64-v8a/libandroidx.graphics.path.so
+   153312  1980-01-01 00:00   lib/arm64-v8a/libchaquopy_java.so
+     3784  1980-01-01 00:00   lib/arm64-v8a/libcrypto_chaquopy.so
+  4544368  1980-01-01 00:00   lib/arm64-v8a/libcrypto_python.so
+     8368  1980-01-01 00:00   lib/arm64-v8a/libdbsvault.so
+  3768776  1980-01-01 00:00   lib/arm64-v8a/libglory_core.so
+  5389368  1980-01-01 00:00   lib/arm64-v8a/libpython3.11.so
+     3768  1980-01-01 00:00   lib/arm64-v8a/libpython3.so
+     3784  1980-01-01 00:00   lib/arm64-v8a/libsqlite3_chaquopy.so
+  1217120  1980-01-01 00:00   lib/arm64-v8a/libsqlite3_python.so
+     3768  1980-01-01 00:00   lib/arm64-v8a/libssl_chaquopy.so
+   963112  1980-01-01 00:00   lib/arm64-v8a/libssl_python.so
+     3162  1980-01-01 00:00   assets/chaquopy/app.imy
+    82792  1980-01-01 00:00   assets/chaquopy/bootstrap-native/arm64-v8a/_bz2.cpython-311.so
+   218272  1980-01-01 00:00   assets/chaquopy/bootstrap-native/arm64-v8a/_ctypes.cpython-311.so
+   106712  1980-01-01 00:00   assets/chaquopy/bootstrap-native/arm64-v8a/_datetime.cpython-311.so
+   242888  1980-01-01 00:00   assets/chaquopy/bootstrap-native/arm64-v8a/_lzma.cpython-311.so
+    13952  1980-01-01 00:00   assets/chaquopy/bootstrap-native/arm64-v8a/_random.cpython-311.so
+    22896  1980-01-01 00:00   assets/chaquopy/bootstrap-native/arm64-v8a/_sha512.cpython-311.so
+    46328  1980-01-01 00:00   assets/chaquopy/bootstrap-native/arm64-v8a/_struct.cpython-311.so
+    24880  1980-01-01 00:00   assets/chaquopy/bootstrap-native/arm64-v8a/binascii.cpython-311.so
+   771744  1980-01-01 00:00   assets/chaquopy/bootstrap-native/arm64-v8a/java/chaquopy.so
+    60184  1980-01-01 00:00   assets/chaquopy/bootstrap-native/arm64-v8a/math.cpython-311.so
+    25784  1980-01-01 00:00   assets/chaquopy/bootstrap-native/arm64-v8a/mmap.cpython-311.so
+    37840  1980-01-01 00:00   assets/chaquopy/bootstrap-native/arm64-v8a/zlib.cpython-311.so
+   625245  1980-01-01 00:00   assets/chaquopy/bootstrap.imy
+     1833  1980-01-01 00:00   assets/chaquopy/build.json
+   235863  1980-01-01 00:00   assets/chaquopy/cacert.pem
+       22  1980-01-01 00:00   assets/chaquopy/requirements-arm64-v8a.imy
+  4704075  1980-01-01 00:00   assets/chaquopy/requirements-common.imy
+  1486019  1980-01-01 00:00   assets/chaquopy/stdlib-arm64-v8a.imy
+  4833553  1980-01-01 00:00   assets/chaquopy/stdlib-common.imy
+     2465  1980-01-01 00:00   assets/oppy_lic.dat
+      782  1980-01-01 00:00   assets/target_cert.der
+     1738  1980-01-01 00:00   DebugProbesKt.bin
+        6  1980-01-01 00:00   META-INF/androidx.activity_activity-compose.version
+        6  1980-01-01 00:00   META-INF/androidx.activity_activity-ktx.version
+        6  1980-01-01 00:00   META-INF/androidx.activity_activity.version
+        6  1980-01-01 00:00   META-INF/androidx.annotation_annotation-experimental.version
+       67  1980-01-01 00:00   META-INF/androidx.arch.core_core-runtime.version
+        6  1980-01-01 00:00   META-INF/androidx.autofill_autofill.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.animation_animation-core.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.animation_animation.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.foundation_foundation-layout.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.foundation_foundation.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.material3_material3.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.material_material-icons-core.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.material_material-icons-extended.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.material_material-ripple.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.runtime_runtime-saveable.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.runtime_runtime.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.ui_ui-geometry.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.ui_ui-graphics.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.ui_ui-text.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.ui_ui-unit.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.ui_ui-util.version
+        6  1980-01-01 00:00   META-INF/androidx.compose.ui_ui.version
+        7  1980-01-01 00:00   META-INF/androidx.core_core-ktx.version
+        7  1980-01-01 00:00   META-INF/androidx.core_core.version
+        6  1980-01-01 00:00   META-INF/androidx.customview_customview-poolingcontainer.version
+        6  1980-01-01 00:00   META-INF/androidx.emoji2_emoji2.version
+        6  1980-01-01 00:00   META-INF/androidx.graphics_graphics-path.version
+        6  1980-01-01 00:00   META-INF/androidx.interpolator_interpolator.version
+        6  1980-01-01 00:00   META-INF/androidx.lifecycle_lifecycle-livedata-core.version
+        6  1980-01-01 00:00   META-INF/androidx.lifecycle_lifecycle-process.version
+        6  1980-01-01 00:00   META-INF/androidx.lifecycle_lifecycle-runtime-compose.version
+        6  1980-01-01 00:00   META-INF/androidx.lifecycle_lifecycle-runtime-ktx.version
+        6  1980-01-01 00:00   META-INF/androidx.lifecycle_lifecycle-runtime.version
+        6  1980-01-01 00:00   META-INF/androidx.lifecycle_lifecycle-viewmodel-compose.version
+        6  1980-01-01 00:00   META-INF/androidx.lifecycle_lifecycle-viewmodel-ktx.version
+        6  1980-01-01 00:00   META-INF/androidx.lifecycle_lifecycle-viewmodel-savedstate.version
+        6  1980-01-01 00:00   META-INF/androidx.lifecycle_lifecycle-viewmodel.version
+        6  1980-01-01 00:00   META-INF/androidx.profileinstaller_profileinstaller.version
+        6  1980-01-01 00:00   META-INF/androidx.savedstate_savedstate-ktx.version
+        6  1980-01-01 00:00   META-INF/androidx.savedstate_savedstate.version
+        6  1980-01-01 00:00   META-INF/androidx.startup_startup-runtime.version
+        6  1980-01-01 00:00   META-INF/androidx.tracing_tracing.version
+        6  1980-01-01 00:00   META-INF/androidx.versionedparcelable_versionedparcelable.version
+        5  1980-01-01 00:00   META-INF/kotlinx_coroutines_android.version
+        5  1980-01-01 00:00   META-INF/kotlinx_coroutines_core.version
+        5  1980-01-01 00:00   META-INF/services/M1.u
+        5  1980-01-01 00:00   META-INF/services/N1.a
+      627  1980-01-01 00:00   kotlin-tooling-metadata.json
+      928  1980-01-01 00:00   kotlin/annotation/annotation.kotlin_builtins
+     3685  1980-01-01 00:00   kotlin/collections/collections.kotlin_builtins
+      200  1980-01-01 00:00   kotlin/coroutines/coroutines.kotlin_builtins
+      646  1980-01-01 00:00   kotlin/internal/internal.kotlin_builtins
+    18661  1980-01-01 00:00   kotlin/kotlin.kotlin_builtins
+     3399  1980-01-01 00:00   kotlin/ranges/ranges.kotlin_builtins
+     2426  1980-01-01 00:00   kotlin/reflect/reflect.kotlin_builtins
+     8712  1980-01-01 00:00   AndroidManifest.xml
+      568  1980-01-01 00:00   res/0w.xml
+      225  1980-01-01 00:00   res/2K.9.png
+     1260  1980-01-01 00:00   res/4j.xml
+      876  1980-01-01 00:00   res/4z.xml
+      138  1980-01-01 00:00   res/5c.png
+      304  1980-01-01 00:00   res/9m.xml
+      448  1980-01-01 00:00   res/BW.xml
+      215  1980-01-01 00:00   res/C_.9.png
+      247  1980-01-01 00:00   res/Ma.9.png
+   918148  1980-01-01 00:00   res/Np.bin
+      576  1980-01-01 00:00   res/Pi.xml
+      748  1980-01-01 00:00   res/Qq.xml
+      340  1980-01-01 00:00   res/RN.xml
+     1052  1980-01-01 00:00   res/S8.xml
+      223  1980-01-01 00:00   res/U-.9.png
+     1180  1980-01-01 00:00   res/Ws.xml
+     1228  1980-01-01 00:00   res/a0.xml
+      372  1980-01-01 00:00   res/c6.xml
+      440  1980-01-01 00:00   res/cV.xml
+      364  1980-01-01 00:00   res/cr.xml
+      532  1980-01-01 00:00   res/df.xml
+      215  1980-01-01 00:00   res/gK.9.png
+      988  1980-01-01 00:00   res/iQ.xml
+      212  1980-01-01 00:00   res/je.9.png
+      440  1980-01-01 00:00   res/lR.xml
+      532  1980-01-01 00:00   res/nz.xml
+   450796  1980-01-01 00:00   res/o3.png
+      252  1980-01-01 00:00   res/o_.9.png
+      107  1980-01-01 00:00   res/pY.png
+      909  1980-01-01 00:00   res/pu.png
+       98  1980-01-01 00:00   res/s4.png
+      212  1980-01-01 00:00   res/sA.9.png
+      223  1980-01-01 00:00   res/vL.9.png
+      225  1980-01-01 00:00   res/wN.9.png
+     2456  1980-01-01 00:00   res/xN.xml
+      221  1980-01-01 00:00   res/xa.9.png
+      221  1980-01-01 00:00   res/z-.9.png
+    99516  1980-01-01 00:00   resources.arsc
+  2779268  1980-01-01 00:00   classes2.dex
+     2740  1980-01-01 00:00   classes3.dex
+    95412  1980-01-01 00:00   classes4.dex
+    68976  1980-01-01 00:00   classes5.dex
+   347808  1980-01-01 00:00   classes6.dex
+   330992  1980-01-01 00:00   lib/armeabi-v7a/libsync.so
+   432464  1980-01-01 00:00   lib/arm64-v8a/libsync.so
+   427468  1980-01-01 00:00   lib/x86/libsync.so
+   424360  1980-01-01 00:00   lib/x86_64/libsync.so
+    15357  1980-01-01 00:00   META-INF/YT_PATCH.SF
+     1155  1980-01-01 00:00   META-INF/YT_PATCH.RSA
+    15230  1980-01-01 00:00   META-INF/MANIFEST.MF
+---------                     -------
+ 38235682                     146 files
+=== top level ===
+apk
+apk/META-INF
+apk/META-INF/com
+apk/META-INF/services
+apk/assets
+apk/assets/chaquopy
+apk/assets/dexopt
+apk/kotlin
+apk/kotlin/annotation
+apk/kotlin/collections
+apk/kotlin/coroutines
+apk/kotlin/internal
+apk/kotlin/ranges
+apk/kotlin/reflect
+apk/lib
+apk/lib/arm64-v8a
+apk/lib/armeabi-v7a
+apk/lib/x86
+apk/lib/x86_64
+apk/res
+=== biggest files ===
+5389368 apk/lib/arm64-v8a/libpython3.11.so
+4833553 apk/assets/chaquopy/stdlib-common.imy
+4704075 apk/assets/chaquopy/requirements-common.imy
+4544368 apk/lib/arm64-v8a/libcrypto_python.so
+3768776 apk/lib/arm64-v8a/libglory_core.so
+2779268 apk/classes2.dex
+2144448 apk/classes.dex
+1486019 apk/assets/chaquopy/stdlib-arm64-v8a.imy
+1217120 apk/lib/arm64-v8a/libsqlite3_python.so
+963112 apk/lib/arm64-v8a/libssl_python.so
+918148 apk/res/Np.bin
+771744 apk/assets/chaquopy/bootstrap-native/arm64-v8a/java/chaquopy.so
+625245 apk/assets/chaquopy/bootstrap.imy
+450796 apk/res/o3.png
+432464 apk/lib/arm64-v8a/libsync.so
+427468 apk/lib/x86/libsync.so
+424360 apk/lib/x86_64/libsync.so
+347808 apk/classes6.dex
+330992 apk/lib/armeabi-v7a/libsync.so
+242888 apk/assets/chaquopy/bootstrap-native/arm64-v8a/_lzma.cpython-311.so
+235863 apk/assets/chaquopy/cacert.pem
+218272 apk/assets/chaquopy/bootstrap-native/arm64-v8a/_ctypes.cpython-311.so
+153312 apk/lib/arm64-v8a/libchaquopy_java.so
+106712 apk/assets/chaquopy/bootstrap-native/arm64-v8a/_datetime.cpython-311.so
+99516 apk/resources.arsc
+95412 apk/classes4.dex
+82792 apk/assets/chaquopy/bootstrap-native/arm64-v8a/_bz2.cpython-311.so
+68976 apk/classes5.dex
+60184 apk/assets/chaquopy/bootstrap-native/arm64-v8a/math.cpython-311.so
+46328 apk/assets/chaquopy/bootstrap-native/arm64-v8a/_struct.cpython-311.so
+37840 apk/assets/chaquopy/bootstrap-native/arm64-v8a/zlib.cpython-311.so
+25784 apk/assets/chaquopy/bootstrap-native/arm64-v8a/mmap.cpython-311.so
+24880 apk/assets/chaquopy/bootstrap-native/arm64-v8a/binascii.cpython-311.so
+22896 apk/assets/chaquopy/bootstrap-native/arm64-v8a/_sha512.cpython-311.so
+18661 apk/kotlin/kotlin.kotlin_builtins
+15357 apk/META-INF/YT_PATCH.SF
+15230 apk/META-INF/MANIFEST.MF
+13952 apk/assets/chaquopy/bootstrap-native/arm64-v8a/_random.cpython-311.so
+10096 apk/lib/arm64-v8a/libandroidx.graphics.path.so
+8712 apk/AndroidManifest.xml
+8368 apk/lib/arm64-v8a/libdbsvault.so
+4037 apk/assets/dexopt/baseline.prof
+3784 apk/lib/arm64-v8a/libsqlite3_chaquopy.so
+3784 apk/lib/arm64-v8a/libcrypto_chaquopy.so
+3768 apk/lib/arm64-v8a/libssl_chaquopy.so
+3768 apk/lib/arm64-v8a/libpython3.so
+3685 apk/kotlin/collections/collections.kotlin_builtins
+3399 apk/kotlin/ranges/ranges.kotlin_builtins
+3162 apk/assets/chaquopy/app.imy
+2740 apk/classes3.dex
