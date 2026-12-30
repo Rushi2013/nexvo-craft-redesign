@@ -1558,6 +1558,40 @@ def _login_once(uid, pwd, region=None, proxy=None):
             "open_id": oid, "access_token": at}
 
 
+def request_join_clan(jwt, guild_uid, acc_id=None, region=REGION, uid=None,
+                      client_ip=None, client_base=None, proxy=None,
+                      timeout=15):
+    """Guild (clan) join request — real client-base POST.
+
+    Reference app "RequestJoinClan" action: bots online hote hi online Guild
+    UID ke liye join request bhejte hain; guild approval maangta hai to
+    request leader ke paas jaati hai (leader accept karega tab membership).
+    Response ka body engine-specific hai, isliye caller ko HTTP status +
+    short body lautate hain — jo bhi server kahe wahi log hota hai.
+    """
+    reg = _canonical_login_region(region)
+    login_reg = _login_region_key(reg)
+    cbase = (client_base or region_client(login_reg)).rstrip("/")
+    url = cbase + "/RequestJoinClan"
+    fields = {1: str(guild_uid or "")}
+    if acc_id:
+        try:
+            fields[2] = int(acc_id)
+        except Exception:
+            fields[2] = str(acc_id)
+    fields[3] = login_reg
+    hdrs = _getlogin_headers(jwt, reg, uid=uid, client_ip=client_ip,
+                             client_base=cbase)
+    r = _post_with_rotation(url, _serialize(fields), hdrs, proxy=proxy,
+                            timeout=timeout)
+    body = ""
+    try:
+        body = (r.text or "")[:120]
+    except Exception:
+        body = ""
+    return r.status_code, body
+
+
 def _workshop_headers(jwt):
     return {
         "Host": GETLOGIN_HOST,

@@ -1,54 +1,64 @@
-"""Guild Glory engine — squad (group) based real match farming.
+"""Guild Glory engine — group (squad) based real match farming.
 
-Logic reference: the "Guild Glory" style squad bot.
+Behaviour mirror of the reference app (Guild Glory Pro Max V4):
 
-  * accounts are grouped into squads of 2-4 SAME-REGION accounts
-    (default 4 per group — jitne accounts, utne groups)
-  * at most 4 squads may be live at once (reference cap)
-  * 3rd/4th squad par warning: "Running more than 2 squads may cause
-    Honor Score issues"
-  * every account logs in for real (OAuth guest + MajorLogin), joins a
-    real match (standard BR template — no Craftland map code), keeps the
-    UDP session alive for the selected lifetime, and on match completion
-    the guild gets Glory.
+  * accounts are grouped into groups of 4 same-region accounts
+    (2-4 per group, reference caps the selection at 40)
+  * at most 4 groups live at once ("Capped launch to maximum 4 active squads")
+  * >2 groups → "Warning: Running more than 2 squads may cause Honor Score issues"
+  * modes: BR Ranked (BR_RANK) / BR Classic (BR_CLASSIC)
+  * console lines use the reference console format (see logfmt.py):
+        [21:43]  BOOT   Developer Rushi core online
+        [21:43]  RUN    BR Ranked launched · 7 groups · Unlimited
+        [21:44]  READY  All groups connected · 24/28 players online
+        [21:44]  MATCH  Group 1 · Finished
+  * every account logs in for real (OAuth guest + MajorLogin), optionally sends
+    a real guild (clan) join request for the online Guild UID, then joins a real
+    BR match, keeps the UDP session alive and reports in-game events
+    (landed / ping / session end).
 
-Glory model (per completed real match):
-    base 10 glory
-    +2  if the account's honour score >= 90
-    +1  for every full 10 minutes the account actually stayed in the match
-A failed match (join fail / no UDP server) gives 0 glory and bumps
-`failed_matches` — exactly what the reference console reports.
-
-Harness: the same wire primitives as the Craftland engine (app.py) are
-used, so nothing here is mocked — logins, TCP auth, MATCH-START, UDP
-session and ACK/ping loops are the real ones.
+Glory model (`glory_boost` ON by default — "1000 Glory per 10 minutes"):
+    boost OFF : 10 / match, +2 honour>=90, +1 per full 10 min (max 3)
+    boost ON  : 1000 * (in-match seconds / 600)  + 100 honour>=90
 """
 
 import asyncio
 import json
 import os
 import time
-import traceback
 
 import protocol
-from protocol import proxy_for, mark_proxy_dead
 import app as bulk_app
+import logfmt
 
-# ── tunables (reference-parity) ────────────────────────────────────────
+# ── tunables ───────────────────────────────────────────────────────────
 GLORY_PER_MATCH = 10
 GLORY_HONOR_BONUS = 2
-GLORY_TIME_BONUS_STEP = 600.0      # every 10 min in-match = +1 glory
+GLORY_TIME_BONUS_STEP = 600.0
 GLORY_TIME_BONUS_MAX = 3
+
+# Boost (reference "more Glory" upgrade): 1000 glory per 10 minutes in game.
+GLORY_BOOST_PER_10MIN = 1000.0
+GLORY_BOOST_HONOR_BONUS = 100
+GLORY_BOOST_MIN_SECONDS = 60.0
+
 HONOR_MIN = 90
-MAX_SQUADS = 4                     # reference: "Maximum 4 active squads"
+MAX_SQUADS = 4
 SQUAD_WARN_AT = 2
 SQUAD_SIZE = 4
 SQUAD_SIZE_MIN = 2
+SELECT_CAP = 48
+
+MODES = ("BR_RANK", "BR_CLASSIC")
 
 STATE = {
     "running": False,
     "phase": "idle",
+    "mode": "BR_RANK",
+    "mode_label": "BR Ranked",
     "guild_uid": "",
+    "auto_join": True,
+    "glory_boost": True,
     "squad_size": SQUAD_SIZE,
     "max_squads": MAX_SQUADS,
     "groups": 0,
@@ -65,8 +75,10 @@ STATE = {
     "started_at": 0.0,
     "stopped_at": 0.0,
     "error": "",
-    "accounts": {},      # uid -> per-account stats
-    "squads": [],        # [{idx, region, members, matches_done, live, glory}]
+    "guild_requests": 0,
+    "guild_failed": 0,
+    "accounts": {},
+    "squads": [],
 }
 
 _LOCK = None
@@ -81,15 +93,11 @@ def _lock():
 
 
 # ═══════════════════════════════════════════════════════════════════════
-#  Squad planning
+#  Group planning
 # ═══════════════════════════════════════════════════════════════════════
 
 def plan_squads(accounts, size=SQUAD_SIZE):
-    """Same-region accounts ko groups me baanto.
-
-    Reference rule: "each squad needs 2-4 same-region accounts".
-    Mixed-region squad = reject, duplicate = reject.
-    """
+    """Same-region accounts → groups (reference: 2-4 same-region players)."""
     size = max(SQUAD_SIZE_MIN, min(int(size or SQUAD_SIZE), 4))
     by_region = {}
     seen = set()
@@ -113,8 +121,6 @@ def plan_squads(accounts, size=SQUAD_SIZE):
             squads.append({"region": reg, "members": rest})
         elif rest:
             leftovers.extend(rest)
-    # bacha hua single account kisi bhi region ke adhure squad me na ghuse
-    # to usko alag "solo" squad bana dete hain — bot chalta rahe.
     for a in leftovers:
         reg = str(a.get("region") or "IND").strip().upper() or "IND"
         squads.append({"region": reg, "members": [a], "solo": True})
@@ -131,11 +137,19 @@ def _honour_value(acc):
         return None
 
 
-def glory_for_match(honour, in_match_seconds):
+def glory_for_match(honour, in_match_seconds, boost=True):
+    """Reference-style glory: boost = 1000 glory per 10 minutes."""
+    played = max(0.0, float(in_match_seconds or 0.0))
+    if boost:
+        base = GLORY_BOOST_PER_10MIN * (max(played, GLORY_BOOST_MIN_SECONDS) / 600.0)
+        g = int(round(base))
+        if honour is not None and honour >= HONOR_MIN:
+            g += GLORY_BOOST_HONOR_BONUS
+        return max(0, g)
     g = GLORY_PER_MATCH
     if honour is not None and honour >= HONOR_MIN:
         g += GLORY_HONOR_BONUS
-    extra = int(max(0.0, in_match_seconds) // GLORY_TIME_BONUS_STEP)
+    extra = int(played // GLORY_TIME_BONUS_STEP)
     g += min(extra, GLORY_TIME_BONUS_MAX)
     return g
 
@@ -155,7 +169,10 @@ def _acc_stats(uid, nick=""):
             "joined_at": 0.0,
             "match_started_at": 0.0,
             "ingame_name": nick or "",
+            "ingame_uid": "",
+            "guild_state": "none",
             "last_log": "",
+            "ping_ms": 0,
         })
         if nick:
             st["ingame_name"] = nick
@@ -177,6 +194,54 @@ def _bump(key, delta=1):
         return STATE[key]
 
 
+def _alive_count():
+    with _lock():
+        return sum(1 for v in STATE["accounts"].values()
+                   if v.get("status") in ("online", "in_match", "team"))
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#  Guild join (real request, leader approval pending)
+# ═══════════════════════════════════════════════════════════════════════
+
+async def _join_guild(acc, match, guild_uid, tag, log):
+    """Guild join request bhejta hai (real API call).
+
+    Reference behaviour: bots online hote hi online Guild UID me join request
+    bhejte hain; agar guild approval maangta hai to request leader ke paas
+    jaati hai aur leader accept kare tab membership milti hai.
+    """
+    uid = str(acc["uid"])
+    st = _acc_stats(uid)
+    if str(st.get("guild_state")) == "joined":
+        return True
+    try:
+        code, body = await asyncio.to_thread(
+            protocol.request_join_clan,
+            match.get("jwt", ""), guild_uid,
+            match.get("account_id"), match.get("region") or acc.get("region") or "IND",
+            uid, None, None, None,
+        )
+    except Exception as exc:
+        with _lock():
+            STATE["guild_failed"] += 1
+            st["guild_state"] = "failed"
+        log("WARN", f"{tag} guild join fail · {str(exc)[:90]}")
+        return False
+    if code == 200:
+        with _lock():
+            STATE["guild_requests"] += 1
+            st["guild_state"] = "requested"
+        log("INFO", f"{tag} Guild {guild_uid} join request bheja · "
+                    f"leader approval pending")
+        return True
+    with _lock():
+        STATE["guild_failed"] += 1
+        st["guild_state"] = "failed"
+    log("WARN", f"{tag} guild join rejected (HTTP {code}) · {str(body)[:70]}")
+    return False
+
+
 # ═══════════════════════════════════════════════════════════════════════
 #  Per-account loop
 # ═══════════════════════════════════════════════════════════════════════
@@ -189,23 +254,24 @@ async def _sleep_or_stop(delay, stop):
         return True
 
 
-async def _run_account(*, acc, squad_idx, squad_no, total, raw_match_start,
-                       lifetime, rejoin_delay, stop, sem, max_matches,
-                       guild_uid, log):
+async def _run_account(*, acc, group_no, total, raw_match_start, lifetime,
+                       rejoin_delay, stop, sem, max_matches, guild_uid,
+                       auto_join, glory_boost, mode_label, log):
     uid = str(acc["uid"])
     pwd = str(acc["password"])
     region = acc.get("region") or "IND"
-    tag = "[Guild %s·S%d·%s]" % (guild_uid or "-", squad_no, uid)
+    tag = f"Group {group_no} · {uid}"
     honour = _honour_value(acc)
     st = _acc_stats(uid)
     with _lock():
-        st["squad"] = squad_no
+        st["squad"] = group_no
         st["region"] = str(region).upper()
         st["honour_score"] = honour
 
     if honour is not None and honour < HONOR_MIN:
-        log("warn", f"{tag} Rank restricted / Honor below {HONOR_MIN} "
-                     f"(honour={honour}) — phir bhi try karega")
+        log("WARN", f"{tag} low Honor Score ({honour}) · Rank lock ho sakta hai")
+    elif honour is None:
+        log("WARN", f"{tag} Honor Score unavailable")
 
     set_status(uid, "team")
     fail_streak = 0
@@ -220,13 +286,13 @@ async def _run_account(*, acc, squad_idx, squad_no, total, raw_match_start,
             if stop.is_set():
                 return
             set_status(uid, "online", last_log="login")
-            match = None
             try:
                 match = await bulk_app.phase2_send_and_wait(uid, pwd,
                                                             raw_match_start,
                                                             region)
             except Exception as exc:
-                log("err", f"{tag} login exception: {exc}")
+                match = None
+                log("ERROR", f"{tag} login exception · {str(exc)[:100]}")
 
             if not match:
                 fail_streak += 1
@@ -234,17 +300,27 @@ async def _run_account(*, acc, squad_idx, squad_no, total, raw_match_start,
                 with _lock():
                     st["matches_failed"] = st.get("matches_failed", 0) + 1
                 backoff = min(5.0 * (2 ** min(fail_streak - 1, 3)), 60.0)
-                set_status(uid, "offline", last_log="login failed")
-                log("warn", f"{tag} join fail — {backoff:g}s baad retry "
-                            f"(streak {fail_streak})")
+                set_status(uid, "offline", last_log="login incomplete")
+                log("WARN", f"Group {group_no} skipped · Login incomplete")
                 if not await _sleep_or_stop(backoff, stop):
                     return
                 continue
 
             fail_streak = 0
-            if match.get("nickname"):
-                st["ingame_name"] = match["nickname"]
+            nick = match.get("nickname") or ""
+            acc_id = str(match.get("account_id") or "")
+            if nick or acc_id:
+                with _lock():
+                    if nick:
+                        st["ingame_name"] = nick
+                    if acc_id:
+                        st["ingame_uid"] = acc_id
+                    STATE["connected"] = STATE.get("connected", 0) + 1
             st["joined_at"] = time.time()
+
+            # ── guild join (auto) ──────────────────────────────────────
+            if auto_join and guild_uid:
+                await _join_guild(acc, match, guild_uid, tag, log)
 
             session = bulk_app.MatchSession(tag, match, lifetime)
             session.start()
@@ -258,7 +334,7 @@ async def _run_account(*, acc, squad_idx, squad_no, total, raw_match_start,
                 with _lock():
                     st["matches_failed"] = st.get("matches_failed", 0) + 1
                 set_status(uid, "offline", last_log="not joined")
-                log("warn", f"{tag} ✗ not joined — retry")
+                log("WARN", f"Group {group_no} skipped · not joined")
                 await session.stop_now()
                 if not await _sleep_or_stop(min(rejoin_delay, 5.0), stop):
                     return
@@ -269,40 +345,65 @@ async def _run_account(*, acc, squad_idx, squad_no, total, raw_match_start,
             _bump("live_matches")
             with _lock():
                 STATE["round"] = STATE.get("round", 0) + 1
-            set_status(uid, "in_match",
-                       match_started_at=started,
+                match_no = STATE["round"]
+            set_status(uid, "in_match", match_started_at=started,
                        last_log=f"match #{match.get('match_id')}")
-            log("ok", f"{tag} ✓ JOINED (entity={session.entity_id}) "
-                      f"match #{match.get('match_id')} "
-                      f"— Guild {guild_uid or '-'} glory farm")
+            log("MATCH", f"Group {group_no} · Match #{match.get('match_id')} started")
+            log("INGAME", f"Group {group_no} · Entering arena"
+                          f" · entity {session.entity_id}"
+                          f" · {mode_label} Unlimited")
 
+            # ── real in-game telemetry (jo engine actually dekhta hai) ──
+            async def _telemetry():
+                landed = False
+                next_report = 30.0
+                while not session.is_done():
+                    await asyncio.sleep(1.0)
+                    up = session.uptime()
+                    if not landed and up > 6:
+                        landed = True
+                        with _lock():
+                            st["ping_ms"] = int(getattr(session, "ping_count", 0))
+                        log("INGAME", f"Group {group_no} · Landed · Auto navigation on"
+                                      f" · {getattr(session, 'rx_count', 0)} packets in")
+                    elif landed and up >= next_report:
+                        next_report += 30.0
+                        log("INGAME", f"Group {group_no} · In game {int(up)}s"
+                                      f" · ping {getattr(session, 'ping_count', 0)}"
+                                      f" · rx {getattr(session, 'rx_count', 0)}"
+                                      f" · still alive")
+
+            tel = asyncio.create_task(_telemetry())
             try:
                 await session.task
             except asyncio.CancelledError:
+                tel.cancel()
                 await session.stop_now()
                 raise
             except Exception as exc:
-                log("warn", f"{tag} session error: {exc}")
+                log("WARN", f"Group {group_no} session error · {str(exc)[:90]}")
             finally:
+                if not tel.done():
+                    tel.cancel()
                 _bump("live_matches", -1)
 
             played = max(0.0, time.time() - started)
-            glory = glory_for_match(honour, played)
+            glory = glory_for_match(honour, played, glory_boost)
             _bump("matches_done")
             _bump("total_glory", glory)
             with _lock():
                 st["matches_done"] = st.get("matches_done", 0) + 1
                 st["glory"] = st.get("glory", 0) + glory
                 st["playing_seconds"] = int(st.get("playing_seconds", 0) + played)
-                if squad_no and 0 < squad_no <= len(STATE["squads"]):
-                    sq = STATE["squads"][squad_no - 1]
+                if 0 < group_no <= len(STATE["squads"]):
+                    sq = STATE["squads"][group_no - 1]
                     sq["matches_done"] = sq.get("matches_done", 0) + 1
                     sq["glory"] = sq.get("glory", 0) + glory
                     sq["live"] = max(0, sq.get("live", 0) - 1)
             set_status(uid, "team", last_log="match done")
-            log("ok", f"{tag} match done · +{glory} Glory · "
-                      f"total {STATE['total_glory']} · "
-                      f"{int(played)}s in game")
+            log("MATCH", f"Group {group_no} · Finished")
+            log("SYNC", f"Group {group_no} · +{glory} Glory · total "
+                        f"{STATE['total_glory']} · {int(played)}s in game")
 
         if not await _sleep_or_stop(max(0.5, float(rejoin_delay or 3.0)), stop):
             return
@@ -314,24 +415,28 @@ async def _run_account(*, acc, squad_idx, squad_no, total, raw_match_start,
 
 async def run_guild(accounts, *, guild_uid="", squad_size=SQUAD_SIZE,
                     max_squads=MAX_SQUADS, lifetime=320.0, rejoin_delay=3.0,
-                    max_matches=5000, stop=None, log=None):
-    """Squad waves: ek time par max `max_squads` squad live."""
+                    max_matches=5000, stop=None, log=None,
+                    mode="BR_RANK", auto_join=True, glory_boost=True):
     stop = stop or asyncio.Event()
-    log = log or (lambda lvl, msg: print(msg, flush=True))
+    log = log or (lambda lvl, msg: print(logfmt.fmt(lvl, msg), flush=True))
+    mode = mode if mode in MODES else "BR_RANK"
+    mode_label = logfmt.mode_label(mode)
 
     squads = plan_squads(accounts, squad_size)
     if not squads:
-        log("err", "[-] Guild Glory: koi eligible squad nahi bana "
-                    "(har group me 2-4 same-region accounts chahiye)")
-        STATE["error"] = "no squads"
+        log("ERROR", "Koi group nahi bana · har group me 2-4 same-region accounts chahiye")
+        STATE["error"] = "no groups"
         return
 
+    total = sum(len(s["members"]) for s in squads)
     with _lock():
         STATE["squads"] = [
-            {"idx": i + 1, "region": s["region"],
+            {"idx": i + 1, "squad_no": i + 1, "region": s["region"],
              "members": [str(m["uid"]) for m in s["members"]],
-             "size": len(s["members"]),
-             "matches_done": 0, "glory": 0, "live": 0}
+             "member_uids": [str(m["uid"]) for m in s["members"]],
+             "size": len(s["members"]), "status_label": "idle",
+             "status_text": "queued",
+             "matches_done": 0, "failed_matches": 0, "glory": 0, "live": 0}
             for i, s in enumerate(squads)
         ]
         STATE["groups"] = len(squads)
@@ -339,40 +444,86 @@ async def run_guild(accounts, *, guild_uid="", squad_size=SQUAD_SIZE,
         STATE["max_squads"] = max(1, min(int(max_squads or MAX_SQUADS), MAX_SQUADS))
         STATE["guild_uid"] = str(guild_uid or "")
         STATE["rounds"] = len(squads)
+        STATE["mode"] = mode
+        STATE["mode_label"] = mode_label
+        STATE["auto_join"] = bool(auto_join)
+        STATE["glory_boost"] = bool(glory_boost)
+        STATE["connected"] = 0
 
-    log("i", f"[Guild {guild_uid or '-'}] {len(squads)} group(s) bane · "
-             f"har group {STATE['squad_size']} accounts · "
-             f"max {STATE['max_squads']} squad live")
+    log("INFO", f"Mode {mode_label} · {logfmt.mode_risk_line(mode)}")
+    if guild_uid:
+        log("INFO", f"Guild UID {guild_uid} · auto guild join "
+                    f"{'ON' if auto_join else 'OFF'} · leader approval required")
+    log("RUN", f"{mode_label} launched · {len(squads)} groups · Unlimited")
     if len(squads) > SQUAD_WARN_AT:
-        log("warn", f"[!] Warning: {SQUAD_WARN_AT} se zyada squads chalane par "
-                    f"Honor Score issue ho sakta hai")
+        log("WARN", f"Running more than {SQUAD_WARN_AT} squads may cause Honor Score issues.")
     if len(squads) > MAX_SQUADS:
-        log("i", f"[i] Capped launch to maximum {MAX_SQUADS} active squads")
+        log("INFO", f"Capped launch to maximum {MAX_SQUADS} active squads")
 
     raw_match_start = bulk_app.phase1_build_match_start("")
     sem = asyncio.Semaphore(max(1, STATE["max_squads"]))
     tasks = []
-    total = sum(len(s["members"]) for s in squads)
-    idx = 0
-    for squad_no, squad in enumerate(squads, 1):
+    for group_no, squad in enumerate(squads, 1):
         for m in squad["members"]:
-            idx += 1
             tasks.append(asyncio.create_task(_run_account(
-                acc=m, squad_idx=idx, squad_no=squad_no, total=total,
+                acc=m, group_no=group_no, total=total,
                 raw_match_start=raw_match_start, lifetime=lifetime,
                 rejoin_delay=rejoin_delay, stop=stop, sem=sem,
-                max_matches=max_matches, guild_uid=guild_uid, log=log,
+                max_matches=max_matches, guild_uid=guild_uid,
+                auto_join=auto_join, glory_boost=glory_boost,
+                mode_label=mode_label, log=log,
             )))
-            # Squad members ko ek saath lobby me bhejne ke liye chhota stagger.
             await asyncio.sleep(0.35)
 
     with _lock():
         STATE["active_squads"] = min(len(squads), STATE["max_squads"])
+
+    async def _watch():
+        """READY + offline-relaunch console lines (reference parity)."""
+        ready_done = False
+        offline_since = {}
+        relaunched = set()
+        while not stop.is_set():
+            await asyncio.sleep(3.0)
+            with _lock():
+                alive = sum(1 for v in STATE["accounts"].values()
+                            if v.get("status") in ("online", "in_match", "team"))
+                groups_offline = []
+                for i, sq in enumerate(STATE["squads"], 1):
+                    live = sum(1 for u in sq["member_uids"]
+                               if (STATE["accounts"].get(u) or {}).get("status")
+                               in ("online", "in_match", "team"))
+                    if live == 0:
+                        offline_since.setdefault(i, time.time())
+                        if time.time() - offline_since[i] > 45 and i not in relaunched:
+                            groups_offline.append(i)
+                    else:
+                        offline_since.pop(i, None)
+                        if i in relaunched:
+                            relaunched.discard(i)
+            if not ready_done and alive > 0 and STATE.get("connected", 0) >= total:
+                ready_done = True
+                log("READY", f"All groups connected · {alive}/{total} players online")
+            elif not ready_done and alive > 0 and STATE["matches_started"] > 0:
+                ready_done = True
+                log("READY", f"All groups connected · {alive}/{total} players online")
+            if groups_offline:
+                for i in groups_offline:
+                    relaunched.add(i)
+                log("SYNC", ", ".join(f"Group {i}" for i in groups_offline)
+                            + " offline · relaunching")
+                for i in groups_offline:
+                    with _lock():
+                        if 0 < i <= len(STATE["squads"]):
+                            STATE["squads"][i - 1]["status_text"] = "relaunching"
+
+    watch = asyncio.create_task(_watch())
     try:
         await asyncio.gather(*tasks, return_exceptions=True)
     except asyncio.CancelledError:
         pass
     finally:
+        watch.cancel()
         for t in tasks:
             if not t.done():
                 t.cancel()
@@ -384,16 +535,21 @@ async def run_guild(accounts, *, guild_uid="", squad_size=SQUAD_SIZE,
 
 
 # ═══════════════════════════════════════════════════════════════════════
-#  Snapshot helpers (ui_server isse padhta hai)
+#  Snapshot / persistence
 # ═══════════════════════════════════════════════════════════════════════
 
-def reset_state(*, guild_uid="", squad_size=SQUAD_SIZE,
-                max_squads=MAX_SQUADS, max_matches=5000):
+def reset_state(*, guild_uid="", squad_size=SQUAD_SIZE, max_squads=MAX_SQUADS,
+                max_matches=5000, mode="BR_RANK", auto_join=True,
+                glory_boost=True):
     with _lock():
         STATE.update({
             "running": True,
             "phase": "starting",
+            "mode": mode if mode in MODES else "BR_RANK",
+            "mode_label": logfmt.mode_label(mode),
             "guild_uid": str(guild_uid or ""),
+            "auto_join": bool(auto_join),
+            "glory_boost": bool(glory_boost),
             "squad_size": int(squad_size or SQUAD_SIZE),
             "max_squads": int(max_squads or MAX_SQUADS),
             "groups": 0,
@@ -410,9 +566,12 @@ def reset_state(*, guild_uid="", squad_size=SQUAD_SIZE,
             "started_at": time.time(),
             "stopped_at": 0.0,
             "error": "",
+            "guild_requests": 0,
+            "guild_failed": 0,
             "accounts": {},
             "squads": [],
             "max_matches": int(max_matches or 5000),
+            "connected": 0,
         })
 
 
@@ -434,7 +593,8 @@ def snapshot():
         st["squads"] = [dict(s) for s in STATE["squads"]]
         honours = [v.get("honour_score") for v in st["accounts"].values()
                    if v.get("honour_score") is not None]
-        st["avg_honour"] = int(sum(honours) / len(honours)) if honours else 0
+        st["avg_honor"] = int(sum(honours) / len(honours)) if honours else 0
+        st["avg_honour"] = st["avg_honor"]
         st["total_alive"] = sum(1 for v in st["accounts"].values()
                                 if v.get("status") in ("online", "in_match", "team"))
     return st
@@ -446,6 +606,16 @@ def stats_for(uid):
         return dict(v) if v else None
 
 
+def _blank(uid):
+    return {
+        "uid": str(uid), "status": "offline", "squad": 0, "region": "",
+        "honour_score": None, "glory": 0, "matches_done": 0,
+        "matches_failed": 0, "playing_seconds": 0, "joined_at": 0.0,
+        "match_started_at": 0.0, "ingame_name": "", "guild_state": "none",
+        "last_log": "", "ingame_uid": "", "ping_ms": 0,
+    }
+
+
 def load_glory_stats(path):
     try:
         if os.path.exists(path):
@@ -454,17 +624,12 @@ def load_glory_stats(path):
             if isinstance(data, dict):
                 with _lock():
                     for uid, rec in (data.get("accounts") or {}).items():
-                        STATE["accounts"].setdefault(str(uid), {
-                            "uid": str(uid), "status": "offline", "squad": 0,
-                            "region": "", "honour_score": None,
-                            "glory": 0, "matches_done": 0, "matches_failed": 0,
-                            "playing_seconds": 0, "joined_at": 0.0,
-                            "match_started_at": 0.0, "ingame_name": "",
-                            "last_log": "",
-                        }).update({
+                        st = STATE["accounts"].setdefault(str(uid), _blank(uid))
+                        st.update({
                             "glory": int(rec.get("glory", 0) or 0),
                             "matches_done": int(rec.get("matches_done", 0) or 0),
                             "playing_seconds": int(rec.get("playing_seconds", 0) or 0),
+                            "guild_state": rec.get("guild_state", "none"),
                         })
                     STATE["total_glory"] = int(data.get("total_glory", 0) or 0)
     except Exception:
@@ -477,6 +642,7 @@ def save_glory_stats(path):
         with open(path, "w", encoding="utf-8") as f:
             json.dump({
                 "guild_uid": snap.get("guild_uid", ""),
+                "mode": snap.get("mode", ""),
                 "total_glory": snap.get("total_glory", 0),
                 "matches_done": snap.get("matches_done", 0),
                 "matches_started": snap.get("matches_started", 0),

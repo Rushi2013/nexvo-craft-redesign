@@ -246,6 +246,29 @@ class AccountsScreen(a: MainActivity) : Screen(a) {
         )
         mid.addView(sub)
         mid.addView(UI.gap(c, 4f))
+
+        // In-game UID = wahi UID jo game ke "Add Friend" search me daalne par
+        // bot ka profile aata hai. Tap karke copy ho jaati hai.
+        val inGameUid = (o.optString("ingame_uid", "").ifBlank { o.optString("nickname", "") })
+            .ifBlank { o.optString("game_uid", "") }
+            .ifBlank { o.optString("account_id", "") }
+        if (inGameUid.isNotBlank()) {
+            val ul = UI.text(c, "🎮 In-game UID " + inGameUid + "  ·  tap to copy",
+                10f, p.accent1, true)
+            ul.isClickable = true
+            ul.setOnClickListener {
+                try {
+                    val cm = a.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("UID", inGameUid))
+                    a.toast("In-game UID copy: " + inGameUid)
+                } catch (e: Exception) {
+                    a.toast("Copy fail", false)
+                }
+            }
+            mid.addView(ul)
+        }
+
         if (guildMode) {
             val honour = if (o.has("honour_score") && !o.isNull("honour_score"))
                 o.optInt("honour_score", 0).toString() else "—"
@@ -258,12 +281,26 @@ class AccountsScreen(a: MainActivity) : Screen(a) {
                 "Honour " + honour + "  ·  Glory +" + glory + "  ·  " + matches + " matches",
                 9.5f, p.dim
             ))
+            val gs = o.optString("guild_state", "none")
+            val guildTag = when (gs) {
+                "joined" -> "GUILD JOINED"
+                "requested" -> "GUILD REQUEST PENDING"
+                "failed" -> "GUILD JOIN FAIL"
+                else -> "NO GUILD REQUEST"
+            }
             mid.addView(UI.text(
                 c,
-                "Played " + play + "  ·  " + (if (squad > 0) "Squad " + squad else "No squad") +
+                "Played " + play + "  ·  " + (if (squad > 0) "Group " + squad else "No group") +
                     "  ·  " + (if (banned) "BANNED" else "ACTIVE"),
                 9.5f, if (banned) p.red else p.dim
             ))
+            mid.addView(UI.text(c, guildTag, 9.5f,
+                when (gs) {
+                    "joined" -> p.green
+                    "requested" -> p.accent1
+                    "failed" -> p.red
+                    else -> p.dim
+                }))
         } else {
             val joined = o.optInt("joined", 0)
             mid.addView(UI.text(c, "Joined " + joined + "  ·  " + status, 9.5f, p.dim))

@@ -71,3 +71,66 @@ The wire layer is the same real one used by Craftland mode
 (`protocol.py` + `app.py`), only the orchestration differs, so nothing in
 Guild Glory mode is simulated: logins, MATCH-START, UDP session, pings and
 ACKs are the real calls.
+
+---
+
+# Round 2 — full source repo analysis (`guild-glory-pro-max-v4-source`)
+
+Repo contents: decrypted APK, `apk_extracted/`, full jadx output
+(`app_source/full_jadx_decompile`), smali, resources, and the decompiled
+Chaquopy bootstrap (`dbs_boot.py`). The **engine itself is not source**:
+`dbs_boot.py` only installs an in-memory import hook, the real modules are an
+encrypted "vault" (`libdbsvault.so`) and the hot path is the Rust
+`libglory_core.so`. So the reference's *observable behaviour* was rebuilt from
+the UI + native strings, which is what our app mirrors.
+
+## Console log pipeline (verbatim from `p1/AbstractC0715o.java`)
+
+```
+line = "[" + HH:MM + "]  " + level.padEnd(7) + message
+```
+
+* levels: `BOOT · INFO · RUN · WARN · ERROR · READY · MATCH · INGAME · SYNC`
+* dedupe: same `level|message` (whitespace collapsed, lowercased) ek run me
+  ek hi baar — humne bhi wahi kiya (`ui_server._log` + `_log_seen`).
+* engine console lines the reference parses (regex list):
+  `Starting BR RANK|BR CLASSIC|CS RANK (N squad(s)) - Unlimited`,
+  `[Squad N] Player [x/y]: name logged in`, `[Squad N] Match #N/Unlimited …`,
+  `[Squad N] Match #N: Landed on map`, `[Squad N] Finished`,
+  `[Squad N] Login incomplete`, `N accounts loaded · Honor a–b · Avg c`,
+  `All N accounts ready (across M squads)`, `rate limited (HTTP 429)`.
+* UI phrases: `BR Ranked launched · N groups · Unlimited`,
+  `All groups connected · 24/28 players online`,
+  `Group 1 skipped · Login incomplete`, `Group 1 · Finished`,
+  `Group 1, 2, 3 offline · relaunching`,
+  `Game server rate-limited (HTTP 429) · retry in a few minutes`,
+  `Ranked Battle Royale Honor Risk` / `Classic Battle Royale Honor Low Risk`,
+  `Developer Suresh core online` (hum "Developer Rushi" use karte hain).
+
+## Settings (SharedPreferences `develop_by_suresh_ui`)
+
+`guild_id`, `region` (IND, BD, SG, ID, PK, VN, TH, ME, BR, NA, SAC, US),
+`selected_count` (clamped 4–40, multiple of 4), `selected_mode`
+(`BR_RANK` / `BR_CLASSIC` → "BR Ranked" / "BR Classic").
+
+## Snapshot fields (native → UI, `TargetEngineBridge`)
+
+`mode, phase, running, stopping, region, squad_no, member_uids, squads,
+done_matches, failed_matches, live_matches, avg_honor, status_label,
+status_text, rounds, eligible, console_logs`.
+
+## What our app now does with this
+
+* reference console format + levels + dedupe (`logfmt.py`)
+* `BOOT Developer Rushi core online`, `RUN <mode> launched · N groups · Unlimited`,
+  `READY All groups connected · a/b players online`, `MATCH Group n · Finished`,
+  `INGAME Group n · Landed · Auto navigation on`, `SYNC …`,
+  `WARN Group n skipped · Login incomplete`, `WARN …(HTTP 429)…`
+* two start buttons: **BR Ranked** / **BR Classic** (mode console + risk line)
+* auto guild join on **generation** (real `POST <client_base>/RequestJoinClan`
+  with the account JWT) and again on Start → leader approval pending state
+  per account (`guild_state`: none / requested / failed)
+* in-game UID (Add-Friend UID) captured from the real login (`acc_id`) and
+  shown on every account card, tap to copy
+* Glory boost (upgrade): `1000 × (in-match seconds ÷ 600)` + 100 (honour ≥ 90)
+  ≈ **1100 Glory per 10 minutes** per account

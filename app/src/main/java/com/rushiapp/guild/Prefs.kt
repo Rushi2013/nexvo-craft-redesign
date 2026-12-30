@@ -64,4 +64,19 @@ object Prefs {
     var guildMaxSquads: Int
         get() = s()?.getInt("guild_max_squads", 4) ?: 4
         set(v) { s()?.edit()?.putInt("guild_max_squads", v)?.apply() }
+
+    /** BR_RANK (BR Ranked) ya BR_CLASSIC (BR Classic). */
+    var guildMode: String
+        get() = s()?.getString("guild_mode", "BR_RANK") ?: "BR_RANK"
+        set(v) { s()?.edit()?.putString("guild_mode", v)?.apply() }
+
+    /** Generate/start par auto guild join (leader approval). */
+    var guildAutoJoin: Boolean
+        get() = s()?.getBoolean("guild_auto_join", true) ?: true
+        set(v) { s()?.edit()?.putBoolean("guild_auto_join", v)?.apply() }
+
+    /** More glory mode — ~1000 glory per 10 minutes. */
+    var guildBoost: Boolean
+        get() = s()?.getBoolean("guild_boost", true) ?: true
+        set(v) { s()?.edit()?.putBoolean("guild_boost", v)?.apply() }
 }

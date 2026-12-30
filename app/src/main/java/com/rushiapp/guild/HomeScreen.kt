@@ -52,6 +52,10 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     private var guildStarted: TextView? = null
     private var guildDone: TextView? = null
     private var guildGroupsMini: TextView? = null
+    private var guildStartRow: LinearLayout? = null
+    private val modePills = ArrayList<TextView>()
+    private var joinPill: TextView? = null
+    private var boostPill: TextView? = null
 
     private var wasRunning = false
     private var wasGen = false
@@ -323,6 +327,40 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         selPill?.text = (if (guild) Prefs.guildCount else Prefs.genCount).toString() + " selected"
     }
 
+    private fun optionPill(c: android.content.Context, label: String): TextView {
+        val t = TextView(c)
+        t.text = label
+        t.gravity = Gravity.CENTER
+        t.textSize = 11f
+        t.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        t.setPadding(c.dp(8f), c.dp(9f), c.dp(8f), c.dp(9f))
+        return t
+    }
+
+    private fun updateModePills() {
+        val c = a
+        val modes = listOf("BR_RANK", "BR_CLASSIC")
+        for ((i, v) in modePills.withIndex()) {
+            val on = Prefs.guildMode == modes[i]
+            v.background = if (on) UI.grad(c, p.accent1, p.accent2, 13f)
+            else UI.rounded(c, p.chip, 13f, p.stroke, 1f)
+            v.setTextColor(if (on) p.onAccent else p.text)
+        }
+    }
+
+    private fun updateOptionPills() {
+        val c = a
+        for ((pill, on, color) in listOf(
+            Triple(joinPill, Prefs.guildAutoJoin, p.green),
+            Triple(boostPill, Prefs.guildBoost, p.accent2)
+        )) {
+            val v = pill ?: continue
+            v.background = if (on) UI.rounded(c, UI.alpha(color, 0.18f), 12f, UI.alpha(color, 0.55f), 1f)
+            else UI.rounded(c, p.chip, 12f, p.stroke, 1f)
+            v.setTextColor(if (on) color else p.muted)
+        }
+    }
+
     private fun updateRegions() {
         val c = a
         for (v in regionPills) {
@@ -449,17 +487,87 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             gstats.addView(done.first, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             card.addView(gstats)
             card.addView(UI.gap(c, 8f))
-            guildInfo = UI.text(c, "4 per group · max 4 squads live", 10f, p.dim)
+            guildInfo = UI.text(c, "4 per group · max 4 groups live", 10f, p.dim)
             card.addView(guildInfo)
+
+            /* ---- BR mode select (reference: Select BR mode) ---- */
+            card.addView(UI.gap(c, 14f))
+            card.addView(UI.label(c, "Select BR Mode", p))
+            card.addView(UI.gap(c, 6f))
+            val modes = UI.row(c)
+            for ((idx, m) in listOf("BR_RANK" to "BR Ranked", "BR_CLASSIC" to "BR Classic").withIndex()) {
+                val tp = TextView(c)
+                tp.text = m.second
+                tp.textSize = 12f
+                tp.gravity = Gravity.CENTER
+                tp.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                tp.setPadding(c.dp(10f), c.dp(10f), c.dp(10f), c.dp(10f))
+                tp.isClickable = true
+                tp.setOnClickListener {
+                    Prefs.guildMode = m.first
+                    updateModePills()
+                }
+                val lp = LinearLayout.LayoutParams(0, c.dp(42f), 1f)
+                lp.rightMargin = if (idx == 0) c.dp(8f) else 0
+                modes.addView(tp, lp)
+                modePills.add(tp)
+            }
+            card.addView(modes)
+            updateModePills()
+
+            /* ---- auto guild join + glory boost toggles ---- */
+            card.addView(UI.gap(c, 12f))
+            val toggles = UI.row(c)
+            val join = optionPill(c, "Auto Guild Join")
+            join.isClickable = true
+            join.setOnClickListener {
+                Prefs.guildAutoJoin = !Prefs.guildAutoJoin
+                updateOptionPills()
+            }
+            joinPill = join
+            val boost = optionPill(c, "Glory Boost 1000/10m")
+            boost.isClickable = true
+            boost.setOnClickListener {
+                Prefs.guildBoost = !Prefs.guildBoost
+                updateOptionPills()
+            }
+            boostPill = boost
+            val tlp1 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            tlp1.rightMargin = c.dp(8f)
+            toggles.addView(join, tlp1)
+            toggles.addView(boost, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            card.addView(toggles)
+            updateOptionPills()
         }
 
         card.addView(UI.gap(c, 14f))
+        if (guild) {
+            /* ---- do start buttons: BR Ranked / BR Classic ---- */
+            val starts = UI.row(c)
+            val ranked = PillButton(c, p)
+            ranked.setLabel("BR Ranked")
+            ranked.setGlyph(GlyphView.G.PLAY)
+            ranked.setOnClickListener { startGuild("BR_RANK") }
+            val classic = PillButton(c, p)
+            classic.style("ghost")
+            classic.setLabel("BR Classic")
+            classic.setGlyph(GlyphView.G.PLAY)
+            classic.setOnClickListener { startGuild("BR_CLASSIC") }
+            val lp1 = LinearLayout.LayoutParams(0, c.dp(50f), 1f)
+            lp1.rightMargin = c.dp(8f)
+            starts.addView(ranked, lp1)
+            starts.addView(classic, LinearLayout.LayoutParams(0, c.dp(50f), 1f))
+            card.addView(starts)
+            guildStartRow = starts
+        }
+
         val run = PillButton(c, p)
         run.setLabel("Start")
         run.setGlyph(GlyphView.G.PLAY)
         run.setOnClickListener { toggleRun() }
         card.addView(run)
         runBtn = run
+        if (guild) run.visibility = View.GONE
 
         card.addView(UI.gap(c, 10f))
         val fl = PillButton(c, p)
@@ -736,8 +844,17 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         }
     }
 
-    /** Guild Glory start/stop — squads of 4, guild UID bhejta hai. */
-    private fun toggleRunGuild() {
+    /** BR Ranked / BR Classic button — mode ke saath guild run start. */
+    private fun startGuild(mode: String) {
+        Prefs.guildMode = mode
+        updateModePills()
+        runGuild(mode)
+    }
+
+    /** Guild Glory start/stop — groups of 4, guild UID bhejta hai. */
+    private fun toggleRunGuild() = runGuild(Prefs.guildMode)
+
+    private fun runGuild(mode: String) {
         val running = a.status?.optBoolean("running", false) ?: false
         if (running) {
             Api.post("/api/stop", JSONObject()) { code, o ->
@@ -752,6 +869,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             input?.requestFocus()
             return
         }
+        val modeSel = mode
         Prefs.guildUid = guildUid
 
         val region = Prefs.region
@@ -778,6 +896,9 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         val body = JSONObject()
         try {
             body.put("guild_uid", guildUid)
+            body.put("mode", modeSel)
+            body.put("auto_join", Prefs.guildAutoJoin)
+            body.put("glory_boost", Prefs.guildBoost)
             body.put("squad_size", 4)
             body.put("max_squads", Prefs.guildMaxSquads.coerceIn(1, 4))
             body.put("max_matches", Math.max(1000, pool.size))
@@ -795,7 +916,11 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             val msg = if (o != null) Api.str(o, "message", "") else ""
             val ok = code / 100 == 2 && (o == null || o.optBoolean("ok", true))
             a.toast(msg.ifBlank { if (ok) "Guild Glory started" else "Start fail" }, ok)
-            if (ok) a.toast(pool.size.toString() + " bots · Guild " + guildUid + " ke liye farm kar rahe hain")
+            if (ok) a.toast(
+                pool.size.toString() + " bots · Guild " + guildUid + " · " +
+                    (if (mode == "BR_CLASSIC") "BR Classic" else "BR Ranked") + " start",
+                true
+            )
         }
     }
 
@@ -898,7 +1023,13 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         val running = o.optBoolean("running", false)
         uptime?.text = Fmt.clock(if (running) o.optInt("elapsed", 0) else 0)
         val gd = o.optString("guild_uid", "").ifBlank { Prefs.guildUid }
+        guildStartRow?.visibility = if (running) View.GONE else View.VISIBLE
+        runBtn?.visibility = if (running) View.VISIBLE else View.GONE
         guildInfo?.text = "Guild " + (if (gd.isBlank()) "-" else gd) +
+            " · " + (g?.optString("mode_label", "").orEmpty().ifBlank {
+                if (Prefs.guildMode == "BR_CLASSIC") "BR Classic" else "BR Ranked"
+            }) +
+            (if (g?.optBoolean("glory_boost", Prefs.guildBoost) == true) " · boost ON" else "") +
             " · " + (g?.optInt("squad_size", 4) ?: 4) + " per group · max " +
             (g?.optInt("max_squads", 4) ?: 4) + " squads · live " +
             (g?.optInt("live_matches", 0) ?: 0) +

@@ -25,6 +25,10 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+try:
+    import logfmt as _logfmt
+except Exception:      # pragma: no cover
+    _logfmt = None
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
@@ -357,7 +361,64 @@ class LauncherController:
             except Exception:
                 self.accounts = []
 
+    def _apply_accinfo(self, raw_line: str):
+        """`[ACCINFO] login_uid|acc_id|nick|region` — in-game UID save."""
+        try:
+            payload = raw_line[len("[ACCINFO]"):].strip()
+            uid, acc_id, nick, region = (payload.split("|") + ["", "", "", ""])[:4]
+            uid, acc_id = uid.strip(), acc_id.strip()
+            if not uid or not acc_id:
+                return
+            with self.lock:
+                acc = self.uid_index.get(uid)
+                if acc is None:
+                    return
+                changed = False
+                if acc_id and str(acc.get("ingame_uid") or "") != acc_id:
+                    acc["ingame_uid"] = acc_id
+                    changed = True
+                if nick and str(acc.get("ingame_name") or "") != nick:
+                    acc["ingame_name"] = nick
+                    changed = True
+                if region and not acc.get("region"):
+                    acc["region"] = region
+                    changed = True
+                if acc.get("status") in ("off", "", None):
+                    acc["status"] = "available"
+                    changed = True
+                if changed:
+                    self.accounts_rev += 1
+                    self._save_accounts_quiet()
+        except Exception:
+            pass
+
+    def _save_accounts_quiet(self):
+        """In-game UID/naam ko file me throttle ke saath save karo."""
+        try:
+            now = time.time()
+            if now - getattr(self, "_acc_saved_at", 0.0) < 20.0:
+                return
+            self._acc_saved_at = now
+            rows = []
+            with self.lock:
+                for a in self.accounts:
+                    row = {"uid": a.get("uid", ""), "password": a.get("password", "")}
+                    for k in ("ingame_name", "ingame_uid", "region", "honour_score",
+                              "game_uid", "account_id", "nickname"):
+                        if a.get(k) not in (None, ""):
+                            row[k] = a[k]
+                    rows.append(row)
+            _tmp = self.accounts_path + ".tmp"
+            with open(_tmp, "w", encoding="utf-8") as f:
+                json.dump(rows, f, separators=(",", ":"))
+            os.replace(_tmp, self.accounts_path)
+        except Exception:
+            pass
+
     def push_log(self, raw_line: str):
+        if isinstance(raw_line, str) and raw_line.startswith("[ACCINFO]"):
+            self._apply_accinfo(raw_line)
+            return
         level = "info"
         if "[+]" in raw_line:
             level = "ok"
@@ -368,6 +429,13 @@ class LauncherController:
         elif raw_line.startswith("====") or "PHASE" in raw_line:
             level = "hdr"
 
+        # reference console format: "[21:43]  MATCH  Group 1 · Finished"
+        _mref = re.match(r"^\[\d{2}:\d{2}\]\s{2}([A-Z]{4,7})\s", raw_line)
+        if _mref:
+            _lvl = _mref.group(1)
+            level = {"BOOT": "boot", "INFO": "info", "RUN": "ok", "WARN": "warn",
+                     "ERROR": "err", "READY": "ok", "MATCH": "hdr",
+                     "INGAME": "ok", "SYNC": "info"}.get(_lvl, "info")
         lower = raw_line.lower()
         _pending_persist = False
         with self.lock:
@@ -1232,6 +1300,11 @@ class LauncherController:
         except Exception:
             rejoin_delay = 5.0
         selected_uids = set(cfg.get("selected_uids") or [])
+        _mode = str(cfg.get("mode") or "BR_RANK").strip().upper()
+        if _mode not in ("BR_RANK", "BR_CLASSIC", "CS_RANK"):
+            _mode = "BR_RANK"
+        auto_join = bool(cfg.get("auto_join", True))
+        glory_boost = bool(cfg.get("glory_boost", True))
         req_region = str(cfg.get("region") or "").strip().upper()
         if req_region in ("ALL", "*", "ALL SERVER", "ALL SERVERS"):
             req_region = ""
@@ -1263,6 +1336,9 @@ class LauncherController:
             self.accounts_rev += 1
 
             self.guild_uid = guild_uid
+            self.guild_mode = _mode
+            self.auto_join = auto_join
+            self.glory_boost = glory_boost
             self.squad_size = squad_size
             self.max_squads = max_squads
             self.max_matches = max(1, max_matches)
@@ -1274,13 +1350,24 @@ class LauncherController:
             self.state = _GuildStopShim()
             self.extra_tasks = set()
 
+        self._log_seen = set()
         guild_engine.reset_state(guild_uid=guild_uid, squad_size=squad_size,
-                                 max_squads=max_squads, max_matches=max_matches)
+                                 max_squads=max_squads, max_matches=max_matches,
+                                 mode=_mode, auto_join=auto_join,
+                                 glory_boost=glory_boost)
 
         def _log(level, msg):
-            prefix = {"ok": "[+] ", "warn": "[!] ", "err": "[-] "}.get(level, "[i] ")
+            # reference console dedupe: same level|message ek run me ek hi baar
             try:
-                self.push_log(prefix + str(msg))
+                key = (str(level) + "|" + " ".join(str(msg).split())).lower()
+                seen = getattr(self, "_log_seen", None)
+                if seen is None:
+                    seen = set()
+                    self._log_seen = seen
+                if key in seen:
+                    return
+                seen.add(key)
+                self.push_log(_logfmt.fmt(level, msg))
             except Exception:
                 pass
 
@@ -1300,6 +1387,8 @@ class LauncherController:
                         rejoin_delay=self.rejoin_delay,
                         max_matches=self.max_matches,
                         stop=self.state.stop, log=_log,
+                        mode=_mode, auto_join=auto_join,
+                        glory_boost=glory_boost,
                     )
                 except asyncio.CancelledError:
                     self.push_log("[i] Guild Glory stopped by user.")
@@ -1335,11 +1424,13 @@ class LauncherController:
         self.thread = threading.Thread(target=runner, daemon=True,
                                        name="guild-glory")
         self.thread.start()
-        self.push_log(
-            f"[i] Guild Glory start — Guild {guild_uid} · {len(squads)} group(s) · "
+        self.push_log(_logfmt.fmt(
+            "SYNC",
+            f"Guild {guild_uid} · {len(squads)} group(s) · "
             f"{sum(len(sq['members']) for sq in squads)} accounts · "
-            f"max {max_squads} squad live"
-        )
+            f"max {max_squads} group live · glory boost "
+            f"{'ON' if glory_boost else 'OFF'}"
+        ))
         return True, (f"Guild {guild_uid}: {len(squads)} group(s), "
                       f"{sum(len(sq['members']) for sq in squads)} IDs start")
 
@@ -1394,6 +1485,14 @@ class LauncherController:
                    if v.get("honour_score") is not None]
         return {
             "mode": "guild",
+            "br_mode": snap.get("mode", getattr(self, "guild_mode", "BR_RANK")),
+            "mode_label": snap.get("mode_label", "BR Ranked"),
+            "glory_boost": bool(snap.get("glory_boost",
+                                         getattr(self, "glory_boost", True))),
+            "auto_join": bool(snap.get("auto_join",
+                                       getattr(self, "auto_join", True))),
+            "guild_requests": snap.get("guild_requests", 0),
+            "guild_failed": snap.get("guild_failed", 0),
             "guild_uid": self.guild_uid or snap.get("guild_uid", ""),
             "squad_size": self.squad_size,
             "max_squads": self.max_squads,
@@ -1434,6 +1533,9 @@ class LauncherController:
                                      else g.get("honour_score")),
                     "region": a.get("region", ""),
                     "banned": a.get("status") == "banned",
+                    "ingame_uid": (a.get("ingame_uid") or a.get("game_uid")
+                                   or a.get("account_id") or g.get("ingame_uid", "")),
+                    "guild_state": g.get("guild_state", "none"),
                     "squad": g.get("squad", 0),
                     "glory": g.get("glory", 0),
                     "matches_done": g.get("matches_done", 0),
@@ -1638,6 +1740,10 @@ CONTROLLER = LauncherController()
 try:
     GUILD_CONTROLLER = LauncherController(mode="guild")
     try:
+        GUILD_CONTROLLER.push_log(_logfmt.fmt("BOOT", "Developer Rushi core online"))
+    except Exception:
+        pass
+    try:
         import guild_engine as _ge
         _ge.load_glory_stats(GUILD_CONTROLLER.glory_path)
     except Exception:
@@ -1742,6 +1848,64 @@ def _gen_state(mode="craftland"):
     return st
 
 
+def _guild_auto_join(ctl, created):
+    """Generate hote hi sab bots ko online Guild UID me join request bhej deta hai.
+
+    Reference behaviour: "generate par auto guild join" — join request
+    online guild (leader approval) ke paas jaati hai; leader accept kare to
+    membership milti hai. Yahan real API call hoti hai, result console me.
+    """
+    try:
+        import protocol as _proto
+        import guild_engine as _ge
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        guild_uid = str(getattr(ctl, "guild_uid", "") or "").strip()
+        if not guild_uid or not getattr(ctl, "auto_join", True):
+            return
+        jobs = []
+        for a in created or []:
+            if not isinstance(a, dict):
+                continue
+            tok = str(a.get("token") or "").strip()
+            uid = str(a.get("uid") or "").strip()
+            if not tok or not uid:
+                continue
+            jobs.append((uid, tok, a.get("account_id"),
+                         str(a.get("region") or "IND").strip().upper() or "IND"))
+        if not jobs:
+            ctl.push_log(_logfmt.fmt("WARN", "Guild auto join skip · token/UID nahi mila"))
+            return
+
+        def _one(job):
+            uid, tok, acc_id, reg = job
+            try:
+                code, _body = _proto.request_join_clan(tok, guild_uid, acc_id, reg, uid)
+                return uid, code
+            except Exception:
+                return uid, -1
+
+        ok = fail = 0
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for fut in as_completed([ex.submit(_one, j) for j in jobs]):
+                uid, code = fut.result()
+                st = _ge.set_status(uid, "offline")
+                if code == 200:
+                    ok += 1
+                    st["guild_state"] = "requested"
+                else:
+                    fail += 1
+                    st["guild_state"] = "failed"
+        ctl.push_log(_logfmt.fmt(
+            "SYNC", f"Guild {guild_uid} join requests · {ok}/{len(jobs)} bheje"
+                    f" · leader approval pending"))
+        if fail:
+            ctl.push_log(_logfmt.fmt(
+                "WARN", f"Guild join fail · {fail} account(s) · Start par dobara try"))
+    except Exception:
+        pass
+
+
 def _gen_worker(count: int, region: str, threads: int, prefix: str, controller=None):
     _ctl = controller if controller is not None else CONTROLLER
     CONTROLLER = _ctl
@@ -1812,9 +1976,17 @@ def _gen_worker(count: int, region: str, threads: int, prefix: str, controller=N
                     pass
                 return
             _tag = "STOP — " if _was_stopped else ""
-            CONTROLLER.push_log(
-                f"[+] Generator {_tag}: {len(entries)} accounts save hue (NEXVO naam) · total {res.get('total')} · ab START dabao"
-            )
+            CONTROLLER.push_log(_logfmt.fmt(
+                "SYNC", f"Accounts generated · {len(entries)}"
+                       f"{' (stop par ruka)' if _was_stopped else ''}"
+                       f" · total {res.get('total')} · guild join auto"
+            ))
+            CONTROLLER.push_log(_logfmt.fmt(
+                "INFO", "Start dabao — bots login karke guild join request "
+                        "bhejenge, phir BR match khelenge"
+            ))
+            if getattr(CONTROLLER, "mode", "") == "guild":
+                _guild_auto_join(CONTROLLER, created)
         else:
             err = ""
             try:

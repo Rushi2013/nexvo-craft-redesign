@@ -255,6 +255,13 @@ async def phase2_send_and_wait(uid: str, pwd: str, raw_match_start: bytes,
         return None
 
     ok(f"account={s['acc_id']} nick={s['nickname']!r} region={s['region']}")
+    # Machine line: ui_server isse account ki in-game UID / naam update karta
+    # hai (logs me nahi jaata) — add-friends me yahi UID search hoti hai.
+    try:
+        print(f"[ACCINFO] {uid}|{s['acc_id']}|"
+              f"{str(s['nickname']).replace('|', ' ')}|{s['region']}", flush=True)
+    except Exception:
+        pass
     info(f"TCP target: {s['host']}:{s['port']}")
 
     try:
@@ -459,6 +466,11 @@ class MatchSession:
         self.udp_server = match["udp_server"]
         self.match_id = match["match_id"]
         self.account_id = match["account_id"]
+        # live telemetry (UI/console me real in-game activity dikhti hai)
+        self.ping_count = 0
+        self.tx_count = 0
+        self.rx_count = 0
+        self.last_rx_at = 0.0
 
     # ── control ──
     def start(self):
@@ -571,8 +583,12 @@ class MatchSession:
 
         async def rx(timeout=1.0):
             try:
-                return await asyncio.wait_for(
+                _d = await asyncio.wait_for(
                     loop.sock_recv(sock, 65536), timeout=timeout)
+                if _d:
+                    self.rx_count += 1
+                    self.last_rx_at = time.time()
+                return _d
             except asyncio.TimeoutError:
                 return None
             except OSError as e:
@@ -666,6 +682,7 @@ class MatchSession:
                 try:
                     await loop.sock_sendall(sock, pkt_ping(tick, key, mask))
                     ping_n[0] += 1
+                    self.ping_count += 1
                 except OSError:
                     break
                 try:
