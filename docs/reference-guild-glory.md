@@ -134,3 +134,19 @@ status_text, rounds, eligible, console_logs`.
   shown on every account card, tap to copy
 * Glory boost (upgrade): `1000 × (in-match seconds ÷ 600)` + 100 (honour ≥ 90)
   ≈ **1100 Glory per 10 minutes** per account
+
+## Mode → packet (honest scope)
+
+The reference's match-start packet is assembled inside `libglory_core.so`; the
+per-mode (BR Ranked / BR Classic) template lives in the encrypted vault, so no
+BR-Classic payload is available to copy. What our app therefore does:
+
+| Button | MATCH-START input |
+| --- | --- |
+| **BR Ranked** | captured ranked template, fixed ranked map `Q07D64`, console risk line `Ranked Battle Royale Honor Risk` |
+| **BR Classic** | same captured template path but the map code is free (Classic lets you choose the map), console risk line `Classic Battle Royale Honor Low Risk` |
+
+`classic_map` accepts a 6-char BR map code; empty → default Bermuda. Both modes
+log which packet input went out, so the console never claims something that did
+not happen. The in-game mode itself is locked by the server ticket created from
+this packet — the same route the reference uses.
