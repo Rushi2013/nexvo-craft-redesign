@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_kicker">PRIVATE BUILD · ACCESS CONTROL</string>
+    <string name="app_name">NEXVO MODS</string>
+    <string name="brand_footer">OWNER &amp; DEVELOPER · @NexvoMods01</string>
+    <string name="expired_contact">Contact on Telegram</string>
+    <string name="expired_sub">Nexvo Mods subscription khatam ho gaya</string>
+    <string name="expired_title">LICENSE EXPIRED</string>
+    <string name="loading">SECURE CONSOLE LOAD HO RAHA HAI…</string>
+    <string name="subtitle">VIP PREMIUM · CRAFTLAND</string>
+</resources>

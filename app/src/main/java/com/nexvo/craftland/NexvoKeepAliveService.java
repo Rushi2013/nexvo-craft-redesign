@@ -1,0 +1,45 @@
+package com.nexvo.craftland;
+
+import a.b;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.os.Build;
+import android.os.IBinder;
+
+/* JADX INFO: loaded from: classes.dex */
+public class NexvoKeepAliveService extends Service {
+    public final Notification a() {
+        NotificationManager notificationManager = (NotificationManager) getSystemService("notification");
+        if (notificationManager != null && Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel notificationChannelB = b.b();
+            notificationChannelB.setDescription("Nexvo Mods background service");
+            notificationManager.createNotificationChannel(notificationChannelB);
+        }
+        Intent intent = new Intent(this, (Class<?>) MainActivity.class);
+        intent.addFlags(805306368);
+        int i = Build.VERSION.SDK_INT;
+        PendingIntent activity = PendingIntent.getActivity(this, 0, intent, 201326592);
+        Notification.Builder builderA = i >= 26 ? b.a(this) : new Notification.Builder(this);
+        builderA.setSmallIcon(R.mipmap.ic_launcher).setContentTitle("NEXVO MODS").setContentText("CraftLand control running — tap to open").setOngoing(true).setContentIntent(activity);
+        return builderA.build();
+    }
+
+    @Override // android.app.Service
+    public final IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override // android.app.Service
+    public final int onStartCommand(Intent intent, int i, int i2) {
+        try {
+            startForeground(7701, a());
+            return 1;
+        } catch (Throwable unused) {
+            return 1;
+        }
+    }
+}

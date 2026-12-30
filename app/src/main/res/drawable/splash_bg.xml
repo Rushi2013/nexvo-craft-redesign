@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Design system background: navy gradient #020617 -> #071233 -> #12082E -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#020617"
+                android:endColor="#12082E"
+                android:angle="270"
+                android:type="linear"/>
+        </shape>
+    </item>
+    <!-- Indigo glow, design style -->
+    <item
+        android:gravity="top|center_horizontal"
+        android:height="560dp"
+        android:width="560dp"
+        android:top="-220dp">
+        <shape android:shape="oval">
+            <gradient
+                android:startColor="#4F46E5"
+                android:endColor="#7C3AED"
+                android:type="radial"
+                android:gradientRadius="280dp"/>
+        </shape>
+    </item>
+</layer-list>

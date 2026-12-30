@@ -1,0 +1,313 @@
+package com.chaquo.python;
+
+import java.lang.ref.WeakReference;
+import java.lang.reflect.UndeclaredThrowableException;
+import java.util.AbstractMap;
+import java.util.AbstractSet;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Objects;
+import java.util.Set;
+import org.jetbrains.annotations.NotNull;
+
+/* JADX INFO: loaded from: classes.dex */
+public class PyObject extends AbstractMap<String, PyObject> implements AutoCloseable {
+    private static final Map<Long, WeakReference<PyObject>> cache = new HashMap();
+    public long addr;
+
+    /* JADX INFO: renamed from: com.chaquo.python.PyObject$1, reason: invalid class name */
+    public class AnonymousClass1 extends AbstractSet<Map.Entry<String, PyObject>> {
+
+        /* JADX INFO: renamed from: com.chaquo.python.PyObject$1$1, reason: invalid class name and collision with other inner class name */
+        public class C00021 implements Iterator<Map.Entry<String, PyObject>> {
+            int i = 0;
+            List<String> keys;
+
+            public C00021() {
+                this.keys = PyObject.this.dir();
+            }
+
+            @Override // java.util.Iterator
+            public boolean hasNext() {
+                return this.i < this.keys.size();
+            }
+
+            @Override // java.util.Iterator
+            public void remove() {
+                PyObject.this.remove((Object) this.keys.get(this.i - 1));
+            }
+
+            @Override // java.util.Iterator
+            public Map.Entry<String, PyObject> next() {
+                if (!hasNext()) {
+                    throw new NoSuchElementException();
+                }
+                Map.Entry<String, PyObject> entry = new Map.Entry<String, PyObject>() { // from class: com.chaquo.python.PyObject.1.1.1
+                    String key;
+
+                    {
+                        this.key = C00021.this.keys.get(C00021.this.i);
+                    }
+
+                    @Override // java.util.Map.Entry
+                    public String getKey() {
+                        return this.key;
+                    }
+
+                    /* JADX WARN: Can't rename method to resolve collision */
+                    @Override // java.util.Map.Entry
+                    public PyObject getValue() {
+                        return PyObject.this.get((Object) this.key);
+                    }
+
+                    @Override // java.util.Map.Entry
+                    public PyObject setValue(PyObject pyObject) {
+                        return PyObject.this.put(this.key, pyObject);
+                    }
+                };
+                this.i++;
+                return entry;
+            }
+        }
+
+        public AnonymousClass1() {
+        }
+
+        @Override // java.util.AbstractCollection, java.util.Collection, java.lang.Iterable, java.util.Set
+        @NotNull
+        public Iterator<Map.Entry<String, PyObject>> iterator() {
+            return new C00021();
+        }
+
+        @Override // java.util.AbstractCollection, java.util.Collection, java.util.Set
+        public int size() {
+            return PyObject.this.dir().size();
+        }
+    }
+
+    private PyObject(long j) {
+        this.addr = j;
+    }
+
+    public static PyObject _chaquopyCall(StaticProxy staticProxy, String str, Object... objArr) {
+        try {
+            return fromJava(staticProxy).callAttrThrows(str, objArr);
+        } catch (Error e) {
+            throw e;
+        } catch (RuntimeException e2) {
+            throw e2;
+        } catch (Throwable th) {
+            throw new UndeclaredThrowableException(th);
+        }
+    }
+
+    private native long callAttrThrowsNative(String str, Object... objArr);
+
+    private native long callThrowsNative(Object... objArr);
+
+    private native void closeNative();
+
+    private native boolean containsKeyNative(String str);
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public native List<String> dir();
+
+    public static PyObject fromJava(Object obj) {
+        return getInstance(fromJavaNative(obj));
+    }
+
+    private static native long fromJavaNative(Object obj);
+
+    public static PyObject getInstance(long j) {
+        PyObject pyObject;
+        if (j == 0) {
+            return null;
+        }
+        Map<Long, WeakReference<PyObject>> map = cache;
+        synchronized (map) {
+            try {
+                WeakReference<PyObject> weakReference = map.get(Long.valueOf(j));
+                if (weakReference != null && (pyObject = weakReference.get()) != null) {
+                    return pyObject;
+                }
+                PyObject pyObject2 = new PyObject(j);
+                map.put(Long.valueOf(j), new WeakReference<>(pyObject2));
+                return pyObject2;
+            } catch (Throwable th) {
+                throw th;
+            }
+        }
+    }
+
+    private native long getNative(String str);
+
+    private native long putNative(String str, Object obj);
+
+    private native long removeNative(String str);
+
+    private native long typeNative();
+
+    @NotNull
+    public List<PyObject> asList() {
+        return new PyList(this);
+    }
+
+    @NotNull
+    public Map<PyObject, PyObject> asMap() {
+        return new PyMap(this);
+    }
+
+    @NotNull
+    public Set<PyObject> asSet() {
+        return new PySet(this);
+    }
+
+    public PyObject call(Object... objArr) {
+        try {
+            return callThrows(objArr);
+        } catch (PyException e) {
+            throw e;
+        } catch (Throwable th) {
+            throw new PyException(th);
+        }
+    }
+
+    public PyObject callAttr(@NotNull String str, Object... objArr) {
+        try {
+            return callAttrThrows(str, objArr);
+        } catch (PyException e) {
+            throw e;
+        } catch (Throwable th) {
+            throw new PyException(th);
+        }
+    }
+
+    public PyObject callAttrThrows(@NotNull String str, Object... objArr) {
+        return getInstance(callAttrThrowsNative(str, objArr));
+    }
+
+    public PyObject callThrows(Object... objArr) {
+        return getInstance(callThrowsNative(objArr));
+    }
+
+    @Override // java.util.AbstractMap, java.util.Map
+    public void clear() {
+        super.clear();
+    }
+
+    @Override // java.lang.AutoCloseable
+    public void close() {
+        PyObject pyObject;
+        if (this.addr == 0) {
+            return;
+        }
+        Map<Long, WeakReference<PyObject>> map = cache;
+        synchronized (map) {
+            try {
+                WeakReference<PyObject> weakReferenceRemove = map.remove(Long.valueOf(this.addr));
+                if (weakReferenceRemove != null && (pyObject = weakReferenceRemove.get()) != null && pyObject != this) {
+                    map.put(Long.valueOf(this.addr), weakReferenceRemove);
+                }
+            } catch (Throwable th) {
+                throw th;
+            }
+        }
+        closeNative();
+        this.addr = 0L;
+    }
+
+    @Override // java.util.AbstractMap, java.util.Map
+    public boolean containsKey(@NotNull Object obj) {
+        return containsKeyNative((String) obj);
+    }
+
+    @Override // java.util.AbstractMap, java.util.Map
+    public boolean containsValue(Object obj) {
+        return super.containsValue(fromJava(obj));
+    }
+
+    @Override // java.util.AbstractMap, java.util.Map
+    @NotNull
+    public Set<Map.Entry<String, PyObject>> entrySet() {
+        return new AnonymousClass1();
+    }
+
+    @Override // java.util.AbstractMap, java.util.Map
+    public native boolean equals(Object obj);
+
+    public void finalize() throws Throwable {
+        close();
+        super.finalize();
+    }
+
+    @Override // java.util.AbstractMap, java.util.Map
+    public native int hashCode();
+
+    public native long id();
+
+    @Override // java.util.AbstractMap, java.util.Map
+    public boolean isEmpty() {
+        return super.isEmpty();
+    }
+
+    @Override // java.util.AbstractMap, java.util.Map
+    @NotNull
+    public Set<String> keySet() {
+        return super.keySet();
+    }
+
+    @NotNull
+    public native String repr();
+
+    public native boolean toBoolean();
+
+    public native byte toByte();
+
+    public native char toChar();
+
+    public native double toDouble();
+
+    public native float toFloat();
+
+    public native int toInt();
+
+    @NotNull
+    public native <T> T toJava(@NotNull Class<T> cls);
+
+    public native long toLong();
+
+    public native short toShort();
+
+    @Override // java.util.AbstractMap
+    @NotNull
+    public native String toString();
+
+    @NotNull
+    public PyObject type() {
+        PyObject pyObject = getInstance(typeNative());
+        Objects.requireNonNull(pyObject);
+        return pyObject;
+    }
+
+    @Override // java.util.AbstractMap, java.util.Map
+    public PyObject get(@NotNull Object obj) {
+        return getInstance(getNative((String) obj));
+    }
+
+    @Override // java.util.AbstractMap, java.util.Map
+    public PyObject put(@NotNull String str, PyObject pyObject) {
+        return put(str, (Object) pyObject);
+    }
+
+    @Override // java.util.AbstractMap, java.util.Map
+    public PyObject remove(@NotNull Object obj) {
+        return getInstance(removeNative((String) obj));
+    }
+
+    public PyObject put(@NotNull String str, Object obj) {
+        return getInstance(putNative(str, obj));
+    }
+}
