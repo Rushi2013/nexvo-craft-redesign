@@ -51,6 +51,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     private var guildInfo: TextView? = null
     private var guildStarted: TextView? = null
     private var guildDone: TextView? = null
+    private var guildGroupsMini: TextView? = null
 
     private var wasRunning = false
     private var wasGen = false
@@ -436,7 +437,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             val groups = miniCard("GROUPS", "0", GlyphView.G.USERS)
             val started = miniCard("STARTED", "0", GlyphView.G.PLAY)
             val done = miniCard("DONE", "0", GlyphView.G.REFRESH)
-            statGroups = groups.second
+            guildGroupsMini = groups.second
             guildStarted = started.second
             guildDone = done.second
             val g1 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -890,6 +891,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         statGroups?.text = Fmt.num(g?.optInt("groups", 0) ?: 0)
         statOnline?.text = Fmt.num(on)
         created?.text = Fmt.num(total)
+        guildGroupsMini?.text = Fmt.num(g?.optInt("groups", 0) ?: 0)
         guildStarted?.text = Fmt.num(g?.optInt("matches_started", 0) ?: 0)
         guildDone?.text = Fmt.num(g?.optInt("matches_done", 0) ?: 0)
 
