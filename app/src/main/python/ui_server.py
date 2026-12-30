@@ -37,7 +37,7 @@ except Exception:
 USER_ID = os.environ.get("NEXVO_USER_ID", "")
 LICENSE_EXPIRY = os.environ.get("NEXVO_EXPIRY", "")
 NEXVO_TG = "https://t.me/NexvoMods01"
-NEXVO_VERSION = "5.8"
+NEXVO_VERSION = "1.0"
 
 if os.path.abspath(DATA_DIR) != os.path.abspath(BASE_DIR):
     # one-time migration of legacy data bundled in the app dir
@@ -506,6 +506,17 @@ class LauncherController:
                 pass
         self.push_log(f"[i] Delete: {len(removed)} account(s) pool se hata diye")
         return len(removed)
+
+    def clear_logs(self):
+        """UI ka Clear Logs button — sirf log buffer saaf hota hai,
+        accounts / running bots par koi asar nahi."""
+        try:
+            with self.lock:
+                self.logs.clear()
+            self.push_log("[i] Logs clear ho gaye")
+            return True
+        except Exception:
+            return False
 
     def sync_from_disk_if_empty(self):
         """Agar memory pool khali hai par accounts.json me accounts hain to
@@ -1798,6 +1809,9 @@ class UIHandler(BaseHTTPRequestHandler):
         elif parsed.path == "/api/control/stop":
             killed = CONTROLLER.stop_maps_runner()
             self._send_json(200, {"ok": True, "message": (f"Maps runner band kar diya (PID {killed})" if killed else "Koi maps runner chal nahi raha tha")})
+        elif parsed.path == "/api/logs/clear":
+            ok_clear = CONTROLLER.clear_logs()
+            self._send_json(200, {"ok": ok_clear, "next": CONTROLLER.log_seq})
         elif parsed.path == "/api/blacklist-scan":
             ok_flag, msg = CONTROLLER.start_blacklist_scan(body.get("threads", 10))
             self._send_json(200 if ok_flag else 409, {"ok": ok_flag, "message": msg, "blacklist_scan": dict(CONTROLLER.blacklist_scan)})

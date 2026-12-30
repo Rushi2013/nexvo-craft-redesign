@@ -10,6 +10,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,6 +35,9 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     private var genBar: LevelBar? = null
     private var genStop: PillButton? = null
     private var genErr: TextView? = null
+    private var logsTv: TextView? = null
+    private var logsScroll: ScrollView? = null
+    private var logsCount: TextView? = null
 
     private var mapInput: EditText? = null
     private var runBtn: PillButton? = null
@@ -61,8 +65,9 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         body.addView(generateCard())
         body.addView(genProgressCard())
         body.addView(runnerCard())
+        body.addView(logsCard())
 
-        val foot = UI.text(c, "OWNER & DEVELOPER · @rushikeshsapkal_96k", 10f, p.dim)
+        val foot = UI.text(c, "RUSHI MODS v1.0 · @rushikeshsapkal_96k", 10f, p.dim)
         foot.gravity = Gravity.CENTER
         foot.setPadding(0, c.dp(6f), 0, c.dp(4f))
         body.addView(foot)
@@ -76,8 +81,13 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     private fun header(): View {
         val c = a
         val head = UI.row(c)
+        val mark = CircleLogoView(c)
+        mark.setRingColor(p.accent1)
+        val mkLp = LinearLayout.LayoutParams(c.dp(40f), c.dp(40f))
+        mkLp.rightMargin = c.dp(10f)
+        head.addView(mark, mkLp)
         val col = UI.column(c)
-        col.addView(UI.text(c, "NEXVO MODS", 22f, p.text, true))
+        col.addView(UI.text(c, "RUSHI MODS", 20f, p.text, true))
         val sub = UI.text(c, "CRAFTLAND · FREE FIRE BOT CONTROL", 9.5f, p.muted, true)
         sub.letterSpacing = 0.1f
         col.addView(sub)
@@ -364,7 +374,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         card.addView(minis)
 
         card.addView(UI.gap(c, 12f))
-        verPill = UI.pill(c, "v6.0 · native", p.dim, p.chip, 10f)
+        verPill = UI.pill(c, "v1.0 · native", p.dim, p.chip, 10f)
         card.addView(verPill)
         return card
     }
@@ -394,6 +404,119 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         v.typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.BOLD)
         box.addView(v)
         return box to v
+    }
+
+    /* ------------------------------------------------------------------ logs */
+
+    private fun logsCard(): View {
+        val c = a
+        val card = UI.card(c, p)
+
+        val head = UI.row(c)
+        head.addView(UI.title(c, "Live Logs", p),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        logsCount = UI.pill(c, "0", p.accent1, UI.alpha(p.accent1, 0.16f))
+        head.addView(logsCount)
+        card.addView(head)
+        card.addView(UI.text(c, "Bots ke latest logs — join, likes, errors", 10.5f, p.muted))
+        card.addView(UI.gap(c, 10f))
+
+        val tools = UI.row(c)
+        val copy = logTool("Copy Logs", GlyphView.G.COPY, p.accent1) { copyLogs() }
+        val clear = logTool("Clear Logs", GlyphView.G.TRASH, p.red) { clearLogs() }
+        val lp1 = LinearLayout.LayoutParams(0, c.dp(40f), 1f)
+        lp1.rightMargin = c.dp(8f)
+        tools.addView(copy, lp1)
+        tools.addView(clear, LinearLayout.LayoutParams(0, c.dp(40f), 1f))
+        card.addView(tools)
+
+        card.addView(UI.gap(c, 10f))
+        val sc = ScrollView(c)
+        sc.isVerticalScrollBarEnabled = true
+        sc.background = UI.rounded(c, p.card2, 12f, p.stroke, 1f)
+        val tv = TextView(c)
+        tv.setTextColor(p.dim)
+        tv.textSize = 9.5f
+        tv.typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.NORMAL)
+        tv.setPadding(c.dp(10f), c.dp(10f), c.dp(10f), c.dp(10f))
+        tv.setLineSpacing(c.dp(1.5f).toFloat(), 1f)
+        tv.text = "Abhi koi log nahi — Generate ya Start dabao"
+        sc.addView(tv)
+        card.addView(sc, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, c.dp(190f)
+        ))
+        logsTv = tv
+        logsScroll = sc
+
+        render(a.logLines)
+        return card
+    }
+
+    private fun logTool(label: String, g: GlyphView.G, color: Int, onClick: () -> Unit): LinearLayout {
+        val c = a
+        val box = LinearLayout(c)
+        box.orientation = LinearLayout.HORIZONTAL
+        box.gravity = Gravity.CENTER
+        box.background = UI.rounded(c, UI.alpha(color, 0.14f), 12f, UI.alpha(color, 0.45f), 1f)
+        box.isClickable = true
+        box.setOnClickListener { onClick() }
+        val glyph = GlyphView(c)
+        glyph.set(g, color)
+        val gs = c.dp(14f)
+        glyph.layoutParams = LinearLayout.LayoutParams(gs, gs)
+        box.addView(glyph)
+        val t = UI.text(c, " " + label, 11.5f, color, true)
+        box.addView(t)
+        return box
+    }
+
+    fun onLogs(lines: List<String>) {
+        render(lines)
+    }
+
+    private fun render(lines: List<String>) {
+        val tv = logsTv ?: return
+        val c = a
+        logsCount?.text = lines.size.toString()
+        if (lines.isEmpty()) {
+            tv.text = "Abhi koi log nahi — Generate ya Start dabao"
+            return
+        }
+        val from = Math.max(0, lines.size - 160)
+        val sb = StringBuilder()
+        for (i in from until lines.size) {
+            if (sb.isNotEmpty()) sb.append("\n")
+            sb.append(lines[i])
+        }
+        tv.text = sb.toString()
+        logsScroll?.post {
+            try { logsScroll?.fullScroll(View.FOCUS_DOWN) } catch (e: Exception) { }
+        }
+    }
+
+    private fun copyLogs() {
+        try {
+            val cm = a.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                as android.content.ClipboardManager
+            val text = if (a.logLines.isEmpty()) "Rushi Mods — koi log nahi" else a.logLines.joinToString("\n")
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Rushi Mods logs", text))
+            a.toast("Logs copy ho gaye (" + a.logLines.size + " lines)")
+        } catch (e: Exception) {
+            a.toast("Copy fail", false)
+        }
+    }
+
+    private fun clearLogs() {
+        Api.post("/api/logs/clear", JSONObject()) { code, o ->
+            if (code / 100 == 2) {
+                a.logLines.clear()
+                render(a.logLines)
+                if (Floating.isShowing) Floating.update(a)
+                a.toast("Logs clear ho gaye")
+            } else {
+                a.toast("Clear fail", false)
+            }
+        }
     }
 
     /* --------------------------------------------------------------- actions */
@@ -525,7 +648,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         Api.get("/api/license") { code, o ->
             if (code == 200 && o != null) {
                 val v = Api.str(o, "version", "6.0")
-                var msg = "Nexvo Mods v" + v
+                var msg = "Rushi Mods v" + v
                 val exp = Api.str(o, "expiry", "")
                 if (exp.isNotEmpty()) msg += " · " + exp
                 a.toast(msg)

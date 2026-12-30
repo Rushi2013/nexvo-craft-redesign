@@ -34,12 +34,12 @@ object Files {
             }
             val dir = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "NexvoMods"
+                "RushiMods"
             )
             if (!dir.exists()) dir.mkdirs()
             val out = File(dir, safe)
             FileOutputStream(out).use { it.write(bytes) }
-            return "Saved: Download/NexvoMods/" + safe
+            return "Saved: Download/RushiMods/" + safe
         } catch (t: Throwable) {
             return try {
                 val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return "Save fail: " + t.message

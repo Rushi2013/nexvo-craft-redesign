@@ -19,12 +19,12 @@ class NexvoKeepAliveService : Service() {
         try {
             if (Build.VERSION.SDK_INT >= 26) {
                 val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                val ch = NotificationChannel(channelId, "Nexvo Engine", NotificationManager.IMPORTANCE_LOW)
+                val ch = NotificationChannel(channelId, "Rushi Mods Engine", NotificationManager.IMPORTANCE_LOW)
                 ch.description = "Keeps the bot engine running"
                 nm.createNotificationChannel(ch)
             }
             val builder = buildNotificationBuilder()
-            builder.setContentTitle("Nexvo Mods")
+            builder.setContentTitle("Rushi Mods")
                 .setContentText("Engine chalu hai — bots background me chal rahe hain")
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setOngoing(true)

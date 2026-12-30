@@ -94,9 +94,9 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         val about = UI.card(c, p)
         about.addView(UI.title(c, "About", p))
         about.addView(UI.gap(c, 10f))
-        about.addView(infoRow("Version", "6.0 · native Kotlin"))
+        about.addView(infoRow("Version", "1.0 · native Kotlin"))
         about.addView(infoRow("Package", "com.rushiapp.guild"))
-        about.addView(infoRow("Engine", "Embedded Python · CraftLand"))
+        about.addView(infoRow("Engine", "Embedded Python · CraftLand bots"))
         about.addView(UI.gap(c, 12f))
         val ig = UI.row(c)
         ig.background = UI.rounded(c, p.card2, 14f, p.stroke, 1f)
@@ -119,7 +119,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         about.addView(ig)
         body.addView(about)
 
-        val foot = UI.text(c, "NEXVO MODS · made for CraftLand", 10f, p.dim)
+        val foot = UI.text(c, "RUSHI MODS v1.0 · made for CraftLand", 10f, p.dim)
         foot.gravity = Gravity.CENTER
         body.addView(foot)
 

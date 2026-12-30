@@ -37,6 +37,9 @@ class MainActivity : Activity() {
     private var splashStatus: TextView? = null
     private var netBanner: TextView? = null
 
+    val logLines = ArrayList<String>()
+    var lastLogId = 0
+
     private var tabIndex = 0
     private var booted = false
     private var failStreak = 0
@@ -87,6 +90,32 @@ class MainActivity : Activity() {
                 }
             }
             handler.postDelayed(this, 1400)
+        }
+    }
+
+    private val pollLogs = object : Runnable {
+        override fun run() {
+            Api.get("/api/logs?since=" + lastLogId) { code, o ->
+                if (code == 200 && o != null) {
+                    val arr = o.optJSONArray("logs")
+                    if (arr != null && arr.length() > 0) {
+                        for (i in 0 until arr.length()) {
+                            val it = arr.optJSONObject(i) ?: continue
+                            val id = it.optInt("id", 0)
+                            if (id > lastLogId) lastLogId = id
+                            val ts = it.optString("ts", "")
+                            val txt = it.optString("text", "")
+                            if (txt.isNotBlank()) {
+                                logLines.add((if (ts.isBlank()) "" else ts + "  ") + txt)
+                                while (logLines.size > 400) logLines.removeAt(0)
+                            }
+                        }
+                        if (tabIndex == 0) home.onLogs(logLines)
+                        if (Floating.isShowing) Floating.update(this@MainActivity)
+                    }
+                }
+            }
+            handler.postDelayed(this, 1500)
         }
     }
 
@@ -239,7 +268,7 @@ class MainActivity : Activity() {
         host.addView(view, params)
         if (index == 1) { accs.refresh() }
         if (index == 2) settings.refreshPerms()
-        if (index == 0) { dispatchStatus(); dispatchGen() }
+        if (index == 0) { dispatchStatus(); dispatchGen(); home.onLogs(logLines) }
     }
 
     fun rebuildTheme(name: String) {
@@ -274,20 +303,27 @@ class MainActivity : Activity() {
         col.gravity = Gravity.CENTER
         col.setPadding(dp(28f), dp(30f), dp(28f), dp(30f))
 
-        val kicker = UI.text(this, "PRIVATE BUILD · ACCESS CONTROL", 9.5f, p.dim, true)
+        val kicker = UI.text(this, "RUSHI MODS · v1.0", 9.5f, p.dim, true)
         kicker.letterSpacing = 0.22f
         col.addView(kicker)
 
-        val logo = UI.text(this, "NEXVO", 46f, p.accent1, true)
-        logo.letterSpacing = 0.12f
-        col.addView(logo)
-
-        val logo2 = UI.text(this, "MODS", 46f, p.text, true)
-        logo2.letterSpacing = 0.3f
-        col.addView(logo2)
+        val mark = android.widget.ImageView(this)
+        mark.setImageResource(R.drawable.rushi_logo)
+        mark.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+        mark.background = UI.rounded(this, p.card, 26f, p.accent1, 1.5f)
+        mark.clipToOutline = true
+        val mlp = LinearLayout.LayoutParams(dp(118f), dp(118f))
+        mlp.topMargin = dp(10f)
+        col.addView(mark, mlp)
 
         col.addView(UI.gap(this, 14f))
-        val sub = UI.text(this, "VIP PREMIUM · CRAFTLAND", 10.5f, p.muted, true)
+        val logo = UI.text(this, "RUSHI MODS", 34f, p.text, true)
+        logo.letterSpacing = 0.14f
+        logo.gravity = Gravity.CENTER
+        col.addView(logo)
+
+        col.addView(UI.gap(this, 14f))
+        val sub = UI.text(this, "VIP PREMIUM · CRAFTLAND BOTS", 10.5f, p.muted, true)
         sub.letterSpacing = 0.2f
         col.addView(sub)
 
@@ -391,6 +427,7 @@ class MainActivity : Activity() {
         handler.post(pollStatus)
         handler.post(pollAccounts)
         handler.post(pollGen)
+        handler.post(pollLogs)
         Api.get("/api/license") { code, o ->
             if (code == 200 && o != null) home.setVersion(Api.str(o, "version", "6.0"))
         }
