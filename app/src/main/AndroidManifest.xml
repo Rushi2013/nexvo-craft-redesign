@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    android:versionCode="30"
+    android:versionCode="31"
     android:versionName="5.9"
     android:compileSdkVersion="35"
     android:compileSdkVersionCodename="15"
@@ -23,7 +23,7 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="true">
         <activity
-            android:name="com.nexvo.craftland.MainActivity"
+            android:name="com.rushiapp.guild.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="smallestScreenSize|screenSize|uiMode|screenLayout|orientation|keyboardHidden"
@@ -34,7 +34,7 @@
             </intent-filter>
         </activity>
         <service
-            android:name="com.nexvo.craftland.NexvoKeepAliveService"
+            android:name="com.rushiapp.guild.NexvoKeepAliveService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property

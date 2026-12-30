@@ -2,7 +2,7 @@ package a;
 
 import android.provider.Settings;
 import android.util.Log;
-import com.nexvo.craftland.MainActivity;
+import com.rushiapp.guild.MainActivity;
 
 /* JADX INFO: loaded from: classes.dex */
 public final class c implements Runnable {

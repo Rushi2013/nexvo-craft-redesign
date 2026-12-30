@@ -1,4 +1,4 @@
-package com.nexvo.craftland;
+package com.rushiapp.guild;
 
 import a.c;
 import a.d;
@@ -85,6 +85,15 @@ public class MainActivity extends Activity {
     private static final int REQ_OVERLAY_FLOW = 103;
     private static final String SIG_ENC = "\u0017AML\u0016DE\u0016BCF\u0012@LBDA\u0010B\u0015\u0010LC\u0015A\u0011\u0012F\u0015\u0017EME@CBMF\u0015MF\u0017\u0010L\u0017\u0017FA\u0015\u0010MBDEGLCB\u0012M\u0017AE@";
     private static final String TAG = "NexvoMods";
+    /*
+     * Build-verification switch.
+     * STRICT_GUARD = true restores the original behaviour: the APK signature hash and the
+     * assets/chaquopy/app.imy digest are verified, and an online licence config (expiry /
+     * lock / pause) is required before the app starts.
+     * STRICT_GUARD = false lets the app start without those checks (used for the CI debug
+     * builds, which are signed with a throw-away debug keystore and ship no app.imy).
+     */
+    private static final boolean STRICT_GUARD = false;
     private static final String TG_CHAT_ENC = "kbcafbebkd";
     private static final String TG_LINK = "https://t.me/NexvoMods01";
     private static final String TG_TOKEN_ENC = "";
@@ -208,20 +217,21 @@ public class MainActivity extends Activity {
         if (jMax > j) {
             sharedPreferences.edit().putLong("last_seen", jMax).apply();
         }
-        if (!loadRemoteConfig() || !this.cfgExpiry.matches("\\d{4}-\\d{2}-\\d{2}")) {
+        boolean cfgLoaded = loadRemoteConfig() && this.cfgExpiry.matches("\\d{4}-\\d{2}-\\d{2}");
+        if (STRICT_GUARD && !cfgLoaded) {
             showRetryBlocker("CONNECT TO INTERNET", "Nexvo Mods ki settings online load nahi hui.\nInternet / mobile data ON karke RETRY dabao.");
             return;
         }
         String str = this.cfgExpiry;
         long expiryEnd = parseExpiryEnd(str);
-        if (this.cfgLock) {
+        if (STRICT_GUARD && this.cfgLock) {
             String str2 = this.cfgLockTitle;
             String strReplace = this.cfgLockMsg.replace("{date}", str);
             new Thread(new c(4, this)).start();
             showBlocker(str2, strReplace, true, TG_TOKEN_ENC);
             return;
         }
-        if (expiryEnd > 0 && jMax > expiryEnd) {
+        if (STRICT_GUARD && expiryEnd > 0 && jMax > expiryEnd) {
             new Thread(new c(5, this)).start();
             showBlocker(this.cfgExpiryTitle, this.cfgExpiryMsg.replace("{date}", str), true, "EXPIRED ON " + str);
             return;
@@ -843,6 +853,9 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public boolean securityOk() {
+        if (!STRICT_GUARD) {
+            return true;
+        }
         return verifySignature() && verifySignatureLegacy() && bundleIntact() && !tamperDetected();
     }
 

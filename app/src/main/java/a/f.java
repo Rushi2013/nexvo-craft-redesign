@@ -1,7 +1,7 @@
 package a;
 
 import android.widget.TextView;
-import com.nexvo.craftland.MainActivity;
+import com.rushiapp.guild.MainActivity;
 
 /* JADX INFO: loaded from: classes.dex */
 public final class f implements Runnable {

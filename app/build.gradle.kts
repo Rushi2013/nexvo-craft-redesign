@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "com.nexvo.craftland"
+    namespace = "com.rushiapp.guild"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.nexvo.craftland"
+        applicationId = "com.rushiapp.guild"
         minSdk = 24
         targetSdk = 34
-        versionCode = 30
+        versionCode = 31
         versionName = "5.9"
     }
     compileOptions {

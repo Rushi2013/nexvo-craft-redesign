@@ -1,4 +1,4 @@
-package com.nexvo.craftland;
+package com.rushiapp.guild;
 
 import a.b;
 import android.app.Notification;
