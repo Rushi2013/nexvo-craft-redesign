@@ -34,12 +34,35 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug --no-daemon 2>&1 | tee /tmp/gradle.log
 
-      - name: Upload APK artifact
+      # Build fail hone par asli error lines annotations me daal do, taaki
+      # log download ki zaroorat na pade.
+      - name: Report build errors
+        if: failure()
+        run: |
+          test -f /tmp/gradle.log || exit 0
+          grep -nE "^e: |^w: .*error|Execution failed|What went wrong|Caused by|Keystore|Keystore was tampered|error:|FAILURE:" /tmp/gradle.log \
+            | head -40 | sed 's/\r//g' \
+            | while IFS= read -r line; do echo "::error::$line"; done || true
+          echo "---- tail ----"
+          tail -30 /tmp/gradle.log || true
+
+      - name: Upload build log
+        if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: nexvo-mods-apk
+          name: gradle-log
+          path: /tmp/gradle.log
+          if-no-files-found: ignore
+
+      - name: Upload APK artifact
+        if: success()
+        uses: actions/upload-artifact@v5
+        with:
+          name: rushi-mods-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
   extract-reference:
