@@ -294,6 +294,12 @@ class AccountsScreen(a: MainActivity) : Screen(a) {
                     "  ·  " + (if (banned) "BANNED" else "ACTIVE"),
                 9.5f, if (banned) p.red else p.dim
             ))
+            val gname = o.optString("guild_name", "")
+            if (gname.isNotBlank() && gs == "joined") {
+                mid.addView(UI.text(c, "🛡 Guild  " + gname, 10f, p.accent1, true))
+            } else if (gname.isNotBlank()) {
+                mid.addView(UI.text(c, "🛡 Guild  " + gname, 10f, p.muted))
+            }
             mid.addView(UI.text(c, guildTag, 9.5f,
                 when (gs) {
                     "joined" -> p.green

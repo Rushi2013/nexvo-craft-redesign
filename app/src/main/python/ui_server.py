@@ -1500,6 +1500,7 @@ class LauncherController:
         return {
             "mode": "guild",
             "guild_join": prog,
+            "guild_name": snap.get("guild_name", ""),
             "br_mode": snap.get("mode", getattr(self, "guild_mode", "BR_RANK")),
             "mode_label": snap.get("mode_label", "BR Ranked"),
             "glory_boost": bool(snap.get("glory_boost",
@@ -1551,6 +1552,7 @@ class LauncherController:
                     "ingame_uid": (a.get("ingame_uid") or a.get("game_uid")
                                    or a.get("account_id") or g.get("ingame_uid", "")),
                     "guild_state": g.get("guild_state", "none"),
+                    "guild_name": g.get("guild_name", ""),
                     "squad": g.get("squad", 0),
                     "glory": g.get("glory", 0),
                     "matches_done": g.get("matches_done", 0),
@@ -1983,6 +1985,9 @@ def guild_join_run(ctl, clan_id=None, tokens=None, verify_only=False, limit=0):
     joined = pending = failed = 0
     fails = []
     nick_by_uid = {}
+    guild_name = ""
+    first_jwt = None
+    first_uid = None
     with ThreadPoolExecutor(max_workers=6) as ex:
         for fut in as_completed([ex.submit(_one, a) for a in todo]):
             r = fut.result()
@@ -1996,6 +2001,8 @@ def guild_join_run(ctl, clan_id=None, tokens=None, verify_only=False, limit=0):
                 nick_by_uid[uid] = r["nickname"]
             if r.get("acc_id"):
                 st["ingame_uid"] = r["acc_id"]
+            if r.get("_jwt") and not first_jwt and r["state"] == "joined":
+                first_jwt, first_uid = r["_jwt"], uid
             if r["state"] == "joined":
                 joined += 1
             elif r["state"] == "requested":
@@ -2006,9 +2013,28 @@ def guild_join_run(ctl, clan_id=None, tokens=None, verify_only=False, limit=0):
                     why = r.get("reason") or f"HTTP {r.get('code')}"
                     fails.append(f"{uid}: {why}")
 
+    # guild ka naam (cards par dikhta hai) — ek joined account ke JWT se
+    if first_jwt:
+        try:
+            guild_name = _proto.clan_info_name(
+                first_jwt, clan,
+                region=(next((a.get("region") for a in accs
+                              if str(a.get("uid")) == first_uid), "") or "IND"),
+                uid=first_uid) or ""
+        except Exception:
+            guild_name = ""
+    if guild_name:
+        _ge.STATE["guild_name"] = guild_name
+        stats2 = _ge.snapshot().get("accounts", {})
+        for a in accs:
+            uid = str(a.get("uid") or "")
+            if str((stats2.get(uid) or {}).get("guild_state")) == "joined":
+                _ge.set_status(uid, "offline")["guild_name"] = guild_name
+
     prog = guild_join_progress(ctl)
     ctl.push_log(_logfmt.fmt(
-        "SYNC", f"Guild {clan} join result · {joined} joined · {pending} pending"
+        "SYNC", f"Guild {clan}{' · ' + guild_name if guild_name else ''} join result"
+                f" · {joined} joined · {pending} pending"
                 f" · {failed} fail · total {prog['joined']}/{prog['total']}"))
     for line in fails:
         ctl.push_log(_logfmt.fmt("WARN", f"Guild join fail · {line}"))

@@ -1601,6 +1601,34 @@ def _proto_scan(buf, depth=0, varints=None, strings=None):
     return varints, strings
 
 
+_RESP_OFFSETS = (0, 4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 64, 96, 128)
+
+
+def _best_scan(raw):
+    """Client-base response scan — header offset har response me alag hota hai.
+
+    `_get_login_data` bhi (64, 0) offsets try karta hai; hum yahan zyada
+    candidates try karke sabse zyada fields wala parse chunte hain.
+    """
+    best = (0, set(), [])
+    if not raw:
+        return best[1], best[2]
+    for off in _RESP_OFFSETS:
+        if len(raw) <= off + 2:
+            continue
+        try:
+            d = _parse(raw[off:], 0)
+        except Exception:
+            continue
+        if not isinstance(d, dict) or not d:
+            continue
+        varints, strings = _proto_scan(raw[off:], 0)
+        score = len(d) + len(strings)
+        if score > best[0]:
+            best = (score, varints, strings)
+    return best[1], best[2]
+
+
 def _clan_base(region, client_base=None):
     login_reg = _login_region_key(_canonical_login_region(region))
     return (client_base or region_client(login_reg)).rstrip("/")
@@ -1673,18 +1701,60 @@ def clan_member_check(jwt, player_uid, clan_id, region=REGION,
         cid = int(str(clan_id).strip())
     except Exception:
         return False, "uid/clan id numeric nahi"
-    proto = _serialize({1: puid})
     hdrs = _getlogin_headers(jwt, reg, uid=str(player_uid), client_base=cbase)
-    r = _post_with_rotation(cbase + "/GetPlayerPersonalShow", proto, hdrs,
-                            proxy=proxy, timeout=timeout)
-    if r.status_code != 200:
-        return False, f"HTTP {r.status_code}"
-    varints, strings = _proto_scan(r.content or b"")
-    if cid in varints:
-        return True, "profile clanbasicinfo"
-    if str(cid) in strings:
-        return True, "profile string"
-    return False, "not in clan"
+    diag = []
+    # 1) apna profile — clanbasicinfo me clan id
+    try:
+        r = _post_with_rotation(cbase + "/GetPlayerPersonalShow", _serialize({1: puid}),
+                               hdrs, proxy=proxy, timeout=timeout)
+        if r.status_code == 200:
+            varints, strings = _best_scan(r.content or b"")
+            diag.append(f"profile {len(varints)}v/{len(strings)}s")
+            if cid in varints or str(cid) in strings:
+                return True, "profile clanbasicinfo"
+        else:
+            diag.append(f"profile HTTP {r.status_code}")
+    except Exception as exc:
+        diag.append(f"profile err {str(exc)[:24]}")
+    # 2) clan members list — bot apni uid ke saath dikhe
+    try:
+        r = _post_with_rotation(cbase + "/GetClanMembers", _serialize({1: cid}),
+                               hdrs, proxy=proxy, timeout=timeout)
+        if r.status_code == 200:
+            varints, strings = _best_scan(r.content or b"")
+            diag.append(f"members {len(varints)}v/{len(strings)}s")
+            if puid in varints or str(player_uid) in strings:
+                return True, "clan members list"
+        else:
+            diag.append(f"members HTTP {r.status_code}")
+    except Exception as exc:
+        diag.append(f"members err {str(exc)[:24]}")
+    return False, ("not in clan · " + " · ".join(diag)) if diag else "not in clan"
+
+
+def clan_info_name(jwt, clan_id, region=REGION, uid=None, client_base=None,
+                   proxy=None, timeout=15):
+    """Clan ka naam nikalo (/GetClanInfoByClanID) — cards par dikhane ke liye."""
+    reg = _canonical_login_region(region)
+    cbase = _clan_base(reg, client_base)
+    try:
+        cid = int(str(clan_id).strip())
+    except Exception:
+        return ""
+    hdrs = _getlogin_headers(jwt, reg, uid=uid, client_base=cbase)
+    try:
+        r = _post_with_rotation(cbase + "/GetClanInfoByClanID", _serialize({1: cid}),
+                               hdrs, proxy=proxy, timeout=timeout)
+        if r.status_code != 200:
+            return ""
+        _v, strings = _best_scan(r.content or b"")
+    except Exception:
+        return ""
+    for txt in strings:
+        t = txt.strip()
+        if 2 <= len(t) <= 24 and not t.isdigit() and not t.upper().startswith("BR_"):
+            return t
+    return ""
 
 
 def join_clan(uid, pwd, clan_id, region=None, proxy=None, verify=True,
@@ -1736,6 +1806,11 @@ def join_clan(uid, pwd, clan_id, region=None, proxy=None, verify=True,
     out["code"], out["reason"] = code, reason
     if code == 200:
         out["state"] = "requested"
+    elif reason in ("BR_CLAN_ALREADY_IN_OTHER_CLAN", "BR_CLAN_ALREADY_IN_CLAN",
+                    "BR_CLAN_SAME_CLAN_REQUEST"):
+        # Account pehle se kisi clan me hai (ya request pending) — membership
+        # check decide karega joined hai ya nahi.
+        out["state"] = "requested"
     if code == 404 or reason == "BR_CLAN_NOT_EXIST":
         try:
             found, _why = search_clan_id(jwt, clan_id, region=reg or REGION,
@@ -1750,6 +1825,7 @@ def join_clan(uid, pwd, clan_id, region=None, proxy=None, verify=True,
                     cid = found
         except Exception:
             pass
+    out["_jwt"] = jwt
     if verify:
         try:
             member, why = clan_member_check(jwt, uid, cid,
