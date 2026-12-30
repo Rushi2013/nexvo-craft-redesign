@@ -2,16 +2,16 @@
 <resources>
     <!-- Design system tokens - from DESIGN APP (AppData.kt AppThemes.Default) -->
     <color name="bg">#020617</color>
-    <color name="bg-2">#071233</color>
-    <color name="bg-3">#12082E</color>
+    <color name="bg2">#071233</color>
+    <color name="bg3">#12082E</color>
     <color name="card">#0A1230</color>
-    <color name="card-border">#662A3F8F</color>
+    <color name="cardBorder">#662A3F8F</color>
     <color name="text">#FFFFFF</color>
     <color name="secondary">#93A7E8</color>
-    <color name="accent-1">#2563EB</color>
-    <color name="accent-2">#4F46E5</color>
-    <color name="accent-3">#7C3AED</color>
-    <color name="accent-glow">#4F46E5</color>
+    <color name="accent1">#2563EB</color>
+    <color name="accent2">#4F46E5</color>
+    <color name="accent3">#7C3AED</color>
+    <color name="accentGlow">#4F46E5</color>
     <color name="gold">#f5c451</color>
     <color name="purple">#b26bff</color>
 </resources>
