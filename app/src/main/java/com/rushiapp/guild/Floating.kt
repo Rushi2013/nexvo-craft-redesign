@@ -166,9 +166,9 @@ object Floating {
         val running = st?.optBoolean("running", false) ?: false
         val counts = st?.optJSONObject("id_counts")
         val on = (counts?.optInt("available", 0) ?: 0) + (counts?.optInt("in_match", 0) ?: 0)
-        val total = st?.optInt("account_count", a.accounts.length()) ?: a.accounts.length()
+        val totalN = st?.optInt("account_count", a.accounts.length()) ?: a.accounts.length()
         online?.text = Fmt.num(on)
-        total?.text = Fmt.num(total)
+        total?.text = Fmt.num(totalN)
         status?.text = if (running) "RUNNING" else "IDLE"
         status?.setTextColor(if (running) p.green else p.muted)
         online?.setTextColor(p.green)

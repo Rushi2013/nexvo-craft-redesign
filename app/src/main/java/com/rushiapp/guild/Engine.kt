@@ -38,48 +38,59 @@ object Engine {
         booting = true
         val app = ctx.applicationContext
         Thread {
-            var ok = false
-            try {
-                status("PYTHON ENGINE LOAD HO RAHA HAI…")
-                if (!Python.isStarted()) {
-                    Python.start(AndroidPlatform(app))
-                }
-                val entry = Python.getInstance().getModule("entry")
-
-                status("CONTROL SERVER START HO RAHA HAI…")
-                launch(entry, app)
-
-                var p = waitPort(entry, 28)
-                if (p <= 0) {
-                    status("RETRY · SERVER DOBARA START…")
-                    try { entry.callAttr("reset") } catch (e: Exception) { }
-                    launch(entry, app)
-                    p = waitPort(entry, 24)
-                }
-
-                if (p <= 0) {
-                    lastError = lastPyError(entry).ifBlank { "Python server start nahi hua" }
-                    booting = false
-                    done(false)
-                    return
-                }
-
-                port = p
-                status("SERVER READY · CONNECT…")
-                for (i in 0 until 40) {
-                    if (probe("/api/license")) { ok = true; break }
-                    Thread.sleep(300)
-                }
-                if (!ok) lastError = "Server port " + p + " par jawab nahi de raha"
-                started = ok
-                if (ok) lastError = ""
-            } catch (t: Throwable) {
-                lastError = Log.getStackTraceString(t)
-                ok = false
-            }
-            booting = false
-            done(ok)
+            @Suppress("UNUSED_VARIABLE")
+            val ok = bootBlocking(app, status, done)
         }.start()
+    }
+
+    private fun bootBlocking(
+        app: Context,
+        status: (String) -> Unit,
+        done: (Boolean) -> Unit
+    ): Boolean {
+
+        var ok = false
+        try {
+            status("PYTHON ENGINE LOAD HO RAHA HAI…")
+            if (!Python.isStarted()) {
+                Python.start(AndroidPlatform(app))
+            }
+            val entry = Python.getInstance().getModule("entry")
+
+            status("CONTROL SERVER START HO RAHA HAI…")
+            launch(entry, app)
+
+            var p = waitPort(entry, 28)
+            if (p <= 0) {
+                status("RETRY · SERVER DOBARA START…")
+                try { entry.callAttr("reset") } catch (e: Exception) { }
+                launch(entry, app)
+                p = waitPort(entry, 24)
+            }
+
+            if (p <= 0) {
+                lastError = lastPyError(entry).ifBlank { "Python server start nahi hua" }
+                booting = false
+                done(false)
+                return
+            }
+
+            port = p
+            status("SERVER READY · CONNECT…")
+            for (i in 0 until 40) {
+                if (probe("/api/license")) { ok = true; break }
+                Thread.sleep(300)
+            }
+            if (!ok) lastError = "Server port " + p + " par jawab nahi de raha"
+            started = ok
+            if (ok) lastError = ""
+        } catch (t: Throwable) {
+            lastError = Log.getStackTraceString(t)
+            ok = false
+        }
+        booting = false
+        done(ok)
+        return ok
     }
 
     private fun launch(entry: com.chaquo.python.PyObject, app: Context) {

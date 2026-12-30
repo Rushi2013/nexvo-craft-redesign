@@ -327,7 +327,7 @@ class LevelBar(c: Context, private val p: Palette) : View(c) {
 
     init {
         layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(10f)
+            ViewGroup.LayoutParams.MATCH_PARENT, c.dp(10f)
         )
     }
 
