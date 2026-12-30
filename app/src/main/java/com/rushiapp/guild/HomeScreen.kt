@@ -605,6 +605,10 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             a.toast("Account generation start ho gayi")
         }
         if (!running && wasGen) {
+            a.accs.refresh()
+            Api.get("/api/status") { _, st -> if (st != null) { a.status = st; a.dispatchStatus() } }
+        }
+        if (!running && wasGen) {
             if (done > 0) {
                 a.toast("Generation complete — " + done + " accounts")
             } else if (reason.isNotBlank()) {

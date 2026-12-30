@@ -237,7 +237,7 @@ class MainActivity : Activity() {
         )
         params.bottomMargin = dp(78f)
         host.addView(view, params)
-        if (index == 1) accs.render()
+        if (index == 1) { accs.refresh() }
         if (index == 2) settings.refreshPerms()
         if (index == 0) { dispatchStatus(); dispatchGen() }
     }

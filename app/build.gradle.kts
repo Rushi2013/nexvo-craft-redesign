@@ -10,8 +10,8 @@ android {
         applicationId = "com.rushiapp.guild"
         minSdk = 24
         targetSdk = 34
-        versionCode = 35
-        versionName = "6.2"
+        versionCode = 36
+        versionName = "6.3"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8

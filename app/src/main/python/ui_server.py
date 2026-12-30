@@ -507,6 +507,29 @@ class LauncherController:
         self.push_log(f"[i] Delete: {len(removed)} account(s) pool se hata diye")
         return len(removed)
 
+    def sync_from_disk_if_empty(self):
+        """Agar memory pool khali hai par accounts.json me accounts hain to
+        unhe wapas load karo (crash/restart ke baad bhi list na khali dikhe)."""
+        try:
+            with self.lock:
+                if self.accounts:
+                    return 0
+            path = self.accounts_path
+            if not os.path.exists(path):
+                return 0
+            with open(path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            entries = normalize_account_entries(raw)
+            if not entries:
+                return 0
+            res = self.set_accounts(entries, skip_jwt=True)
+            n = res.get("added", 0)
+            if n:
+                self.push_log(f"[i] Disk se {n} accounts wapas load kiye")
+            return n
+        except Exception:
+            return 0
+
     def get_logs(self, since: int = 0):
         with self.lock:
             items = [x for x in self.logs if x["id"] > since]
@@ -1449,7 +1472,23 @@ def _gen_worker(count: int, region: str, threads: int, prefix: str):
         except Exception:
             pass
         if entries:
-            res = CONTROLLER.set_accounts(entries)
+            # skip_jwt=True: generated accounts ka token already generator ne
+            # MajorLogin se le liya hai. Bahar wali JWT API ko dobara pooch kar
+            # account delete karna galat tha (pool 0 ho jata tha).
+            try:
+                res = CONTROLLER.set_accounts(entries, skip_jwt=True)
+            except Exception as _se:
+                CONTROLLER.push_log(
+                    f"[-] Generator save fail: {type(_se).__name__}: {str(_se)[:140]}"
+                )
+                try:
+                    import gen as _g2
+                    _g2.RUN_STATE["error"] = f"save: {type(_se).__name__}: {str(_se)[:120]}"
+                    _g2.RUN_STATE["running"] = False
+                    _g2.RUN_STATE["finished_at"] = time.time()
+                except Exception:
+                    pass
+                return
             _tag = "STOP — " if _was_stopped else ""
             CONTROLLER.push_log(
                 f"[+] Generator {_tag}: {len(entries)} accounts save hue (NEXVO naam) · total {res.get('total')} · ab START dabao"
@@ -1630,6 +1669,7 @@ class UIHandler(BaseHTTPRequestHandler):
                 pass
             self._send_json(200, _st)
         elif parsed.path == "/api/accounts":
+            CONTROLLER.sync_from_disk_if_empty()
             self._send_json(200, CONTROLLER.get_accounts_safe())
         elif parsed.path == "/api/accounts/export":
             rows = []
