@@ -1029,7 +1029,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             " · " + (g?.optString("mode_label", "").orEmpty().ifBlank {
                 if (Prefs.guildMode == "BR_CLASSIC") "BR Classic" else "BR Ranked"
             }) +
-            (if (g?.optBoolean("glory_boost", true)) " · boost ON" else "") +
+            (if (g?.optBoolean("glory_boost", true) == true) " · boost ON" else "") +
             " · " + (g?.optInt("squad_size", 4) ?: 4) + " per group · max " +
             (g?.optInt("max_squads", 4) ?: 4) + " squads · live " +
             (g?.optInt("live_matches", 0) ?: 0) +
