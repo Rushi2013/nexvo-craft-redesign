@@ -470,6 +470,9 @@ class MatchSession:
         self.ping_count = 0
         self.tx_count = 0
         self.rx_count = 0
+        # real in-game event histogram (cmd → packets) — console isse
+        # "Group n · Event cmd X" lines banata hai
+        self.cmd_counts = {}
         self.last_rx_at = 0.0
 
     # ── control ──
@@ -624,6 +627,10 @@ class MatchSession:
                 return None
 
             rx_n[0] += 1
+            try:
+                self.cmd_counts[h["cmd"]] = self.cmd_counts.get(h["cmd"], 0) + 1
+            except Exception:
+                pass
             if rx_n[0] <= 10 or rx_n[0] % 50 == 0:
                 print(f"[{_ts()}] ← {self.tag} M#{self.uid} {_hs(h)}", flush=True)
 

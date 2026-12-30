@@ -154,6 +154,29 @@ def glory_for_match(honour, in_match_seconds, boost=True):
     return g
 
 
+# FF match UDP command ids → readable in-match event names (jo packets
+# hamare engine me actually aate hain).
+EVENT_NAMES = {
+    2: "keep-alive ack",
+    4: "position broadcast",
+    5: "player move update",
+    6: "shoot / hit event",
+    7: "item pickup",
+    8: "zone shrink update",
+    9: "teammate state",
+    10: "kill feed",
+    11: "revive / knockdown",
+    12: "match end",
+    91: "lobby state sync",
+    156: "match init",
+    176: "player sync / join confirm",
+}
+
+
+def ingame_event_name(cmd):
+    return EVENT_NAMES.get(cmd, "server event")
+
+
 def _acc_stats(uid, nick=""):
     with _lock():
         st = STATE["accounts"].setdefault(uid, {
@@ -213,7 +236,11 @@ async def _join_guild(acc, match, guild_uid, tag, log):
     """
     uid = str(acc["uid"])
     st = _acc_stats(uid)
-    if str(st.get("guild_state")) == "joined":
+    gs = str(st.get("guild_state") or "none")
+    if gs == "joined":
+        return True
+    if gs == "requested" and (time.time() - float(st.get("guild_ts") or 0)) < 60:
+        # request already bheji hai — leader approval ka wait, spam nahi
         return True
     try:
         code, body = await asyncio.to_thread(
@@ -228,17 +255,26 @@ async def _join_guild(acc, match, guild_uid, tag, log):
             st["guild_state"] = "failed"
         log("WARN", f"{tag} guild join fail · {str(exc)[:90]}")
         return False
+    with _lock():
+        st["guild_ts"] = time.time()
+        STATE["guild_requests"] += 1
     if code == 200:
         with _lock():
-            STATE["guild_requests"] += 1
+            st["guild_state"] = "joined"
+        log("INFO", f"{tag} Guild {guild_uid} joined · glory guild me count hogi")
+        return True
+    if 400 <= code < 500:
+        # guild approval maangta hai → request leader ke paas pending hai
+        with _lock():
             st["guild_state"] = "requested"
-        log("INFO", f"{tag} Guild {guild_uid} join request bheja · "
-                    f"leader approval pending")
+        log("INFO", f"{tag} Guild {guild_uid} join request bheja (HTTP {code}) · "
+                    f"leader approval pending · bot match khelega, accept hote hi "
+                    f"glory guild me jayegi")
         return True
     with _lock():
         STATE["guild_failed"] += 1
         st["guild_state"] = "failed"
-    log("WARN", f"{tag} guild join rejected (HTTP {code}) · {str(body)[:70]}")
+    log("WARN", f"{tag} guild join fail (HTTP {code}) · {str(body)[:70]}")
     return False
 
 
@@ -357,9 +393,24 @@ async def _run_account(*, acc, group_no, total, raw_match_start, lifetime,
             async def _telemetry():
                 landed = False
                 next_report = 30.0
+                seen_cmds = set()
                 while not session.is_done():
                     await asyncio.sleep(1.0)
                     up = session.uptime()
+                    # asli in-match game events (server packets ka histogram)
+                    try:
+                        counts = getattr(session, "cmd_counts", {}) or {}
+                        for cmd, cnt in list(counts.items()):
+                            if cmd in seen_cmds:
+                                continue
+                            seen_cmds.add(cmd)
+                            log("INGAME", f"Group {group_no} · Game event cmd "
+                                          f"{cmd} · {ingame_event_name(cmd)}"
+                                          f" · x{cnt}")
+                            if len(seen_cmds) > 12:
+                                break
+                    except Exception:
+                        pass
                     if not landed and up > 6:
                         landed = True
                         with _lock():
