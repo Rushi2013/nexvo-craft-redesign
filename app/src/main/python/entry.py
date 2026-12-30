@@ -65,6 +65,15 @@ def start(preferred_port=8765, data_dir="", user_id="", expiry=""):
     return True
 
 
+def reset():
+    """Allow the Android layer to retry a failed start (called before a retry)."""
+    with _lock:
+        _state["started"] = False
+        _state["error"] = ""
+        _state["port"] = 0
+    return True
+
+
 def get_error():
     return _state["error"]
 

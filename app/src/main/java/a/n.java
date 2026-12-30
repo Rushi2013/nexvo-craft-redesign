@@ -17,6 +17,14 @@ public final class n {
     }
 
     @JavascriptInterface
+    public void retry() {
+        try {
+            this.f10a.retryBoot();
+        } catch (Throwable unused) {
+        }
+    }
+
+    @JavascriptInterface
     public boolean hasOverlay() {
         MainActivity mainActivity = this.f10a;
         if (mainActivity.securityOk()) {

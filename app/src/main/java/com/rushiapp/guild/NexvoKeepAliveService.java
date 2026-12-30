@@ -35,11 +35,20 @@ public class NexvoKeepAliveService extends Service {
 
     @Override // android.app.Service
     public final int onStartCommand(Intent intent, int i, int i2) {
+        /*
+         * IMPORTANT: if startForeground() fails we must stop ourselves. Returning without it
+         * makes Android throw RemoteServiceException ("did not then call Service.startForeground")
+         * and kill the whole process — that is the "app keeps stopping" popup.
+         */
         try {
             startForeground(7701, a());
             return 1;
         } catch (Throwable unused) {
-            return 1;
+            try {
+                stopSelf();
+            } catch (Throwable ignored) {
+            }
+            return 2;
         }
     }
 }

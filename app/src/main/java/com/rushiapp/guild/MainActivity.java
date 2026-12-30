@@ -206,35 +206,42 @@ public class MainActivity extends Activity {
         if (this.floatOn) {
             this.uiHandler.post(new c(3, this));
         }
-        long jCurrentTimeMillis = System.currentTimeMillis();
-        long jMax = Math.max(jCurrentTimeMillis, fetchNetworkTime());
         SharedPreferences sharedPreferences = getSharedPreferences("nexvo_guard", 0);
-        long j = sharedPreferences.getLong("last_seen", 0L);
-        if (j > 0 && jCurrentTimeMillis + 86400000 < j) {
-            showBlocker("CLOCK ERROR", "Device time is not valid. Please enable automatic date & time and reopen Nexvo Mods.", false);
-            return;
-        }
-        if (jMax > j) {
-            sharedPreferences.edit().putLong("last_seen", jMax).apply();
-        }
-        boolean cfgLoaded = loadRemoteConfig() && this.cfgExpiry.matches("\\d{4}-\\d{2}-\\d{2}");
-        if (STRICT_GUARD && !cfgLoaded) {
-            showRetryBlocker("CONNECT TO INTERNET", "Nexvo Mods ki settings online load nahi hui.\nInternet / mobile data ON karke RETRY dabao.");
-            return;
-        }
         String str = this.cfgExpiry;
-        long expiryEnd = parseExpiryEnd(str);
-        if (STRICT_GUARD && this.cfgLock) {
-            String str2 = this.cfgLockTitle;
-            String strReplace = this.cfgLockMsg.replace("{date}", str);
-            new Thread(new c(4, this)).start();
-            showBlocker(str2, strReplace, true, TG_TOKEN_ENC);
-            return;
-        }
-        if (STRICT_GUARD && expiryEnd > 0 && jMax > expiryEnd) {
-            new Thread(new c(5, this)).start();
-            showBlocker(this.cfgExpiryTitle, this.cfgExpiryMsg.replace("{date}", str), true, "EXPIRED ON " + str);
-            return;
+        /*
+         * Licence / clock / remote-config work is only needed in STRICT_GUARD mode. In the
+         * relaxed CI build it is skipped completely: those calls are network bound and used to
+         * keep the user on the splash screen for up to a minute before Python even started.
+         */
+        if (STRICT_GUARD) {
+            long jCurrentTimeMillis = System.currentTimeMillis();
+            long jMax = Math.max(jCurrentTimeMillis, fetchNetworkTime());
+            long j = sharedPreferences.getLong("last_seen", 0L);
+            if (j > 0 && jCurrentTimeMillis + 86400000 < j) {
+                showBlocker("CLOCK ERROR", "Device time is not valid. Please enable automatic date & time and reopen Nexvo Mods.", false);
+                return;
+            }
+            if (jMax > j) {
+                sharedPreferences.edit().putLong("last_seen", jMax).apply();
+            }
+            if (!loadRemoteConfig() || !this.cfgExpiry.matches("\\d{4}-\\d{2}-\\d{2}")) {
+                showRetryBlocker("CONNECT TO INTERNET", "Nexvo Mods ki settings online load nahi hui.\nInternet / mobile data ON karke RETRY dabao.");
+                return;
+            }
+            str = this.cfgExpiry;
+            long expiryEnd = parseExpiryEnd(str);
+            if (this.cfgLock) {
+                String str2 = this.cfgLockTitle;
+                String strReplace = this.cfgLockMsg.replace("{date}", str);
+                new Thread(new c(4, this)).start();
+                showBlocker(str2, strReplace, true, TG_TOKEN_ENC);
+                return;
+            }
+            if (expiryEnd > 0 && jMax > expiryEnd) {
+                new Thread(new c(5, this)).start();
+                showBlocker(this.cfgExpiryTitle, this.cfgExpiryMsg.replace("{date}", str), true, "EXPIRED ON " + str);
+                return;
+            }
         }
         File file = new File(getFilesDir(), DEV_SEAL);
         String string = sharedPreferences.getString("nexvo_uid", TG_TOKEN_ENC);
@@ -1010,7 +1017,7 @@ public class MainActivity extends Activity {
     /* JADX INFO: Access modifiers changed from: private */
     public void showError(String str) {
         Log.e(TAG, str);
-        this.uiHandler.post(new d(this, str, 1));
+        showFallback("STARTUP PROBLEM", str);
     }
 
     private void showRetryBlocker(String str, String str2) {
@@ -1051,43 +1058,161 @@ public class MainActivity extends Activity {
     }
 
     private void startPython(String str, String str2, String str3) {
-        try {
-            if (!Python.isStarted()) {
-                Python.start(new AndroidPlatform(getApplicationContext()));
-            }
-            PyObject module = Python.getInstance().getModule("entry");
-            module.callAttr("start", 8765, str, str2, str3);
-            long jCurrentTimeMillis = System.currentTimeMillis() + 90000;
-            int iIntValue = 0;
-            while (System.currentTimeMillis() < jCurrentTimeMillis) {
-                PyObject pyObjectCallAttr = module.callAttr("get_error", new Object[0]);
-                String string = pyObjectCallAttr != null ? pyObjectCallAttr.toString() : TG_TOKEN_ENC;
-                if (string != null && !string.trim().isEmpty()) {
-                    showError("Server error:\n" + string);
+        setSplashStatus("ENGINE START HO RAHA HAI…");
+        String lastError = TG_TOKEN_ENC;
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                if (attempt > 1) {
+                    try {
+                        Python.getInstance().getModule("entry").callAttr("reset", new Object[0]);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                String strErr = startPythonOnce(str, str2, str3);
+                if (strErr == null) {
                     return;
                 }
-                PyObject pyObjectCallAttr2 = module.callAttr("get_port", new Object[0]);
-                iIntValue = pyObjectCallAttr2 != null ? ((Integer) pyObjectCallAttr2.toJava(Integer.TYPE)).intValue() : 0;
-                if (iIntValue > 0) {
-                    break;
-                } else {
-                    Thread.sleep(250L);
-                }
+                lastError = strErr;
+                Log.e(TAG, "python attempt " + attempt + " failed: " + strErr);
+            } catch (Throwable th) {
+                lastError = Log.getStackTraceString(th);
+                Log.e(TAG, "python attempt " + attempt + " crashed", th);
             }
-            if (iIntValue <= 0) {
-                showError("Server start nahi hua (timeout)");
+            try {
+                Thread.sleep(1200L);
+            } catch (InterruptedException unused) {
                 return;
             }
-            this.serverPort = iIntValue;
-            startKeepAlive();
-            this.uiHandler.post(new d(this, "http://127.0.0.1:" + iIntValue + "/", 3));
-        } catch (Throwable th) {
-            showError("Python start fail:\n" + Log.getStackTraceString(th));
         }
+        showFallback("ENGINE START FAIL", lastError);
+    }
+
+    /* Returns null when the engine is up, otherwise a readable error message. */
+    private String startPythonOnce(String str, String str2, String str3) {
+        if (!Python.isStarted()) {
+            setSplashStatus("PYTHON RUNTIME LOAD HO RAHA HAI…");
+            Python.start(new AndroidPlatform(getApplicationContext()));
+        }
+        setSplashStatus("ENGINE START HO RAHA HAI…");
+        PyObject module = Python.getInstance().getModule("entry");
+        module.callAttr("start", 8765, str, str2, str3);
+        long jCurrentTimeMillis = System.currentTimeMillis() + 60000;
+        while (System.currentTimeMillis() < jCurrentTimeMillis) {
+            PyObject pyObjectCallAttr = module.callAttr("get_error", new Object[0]);
+            String string = pyObjectCallAttr != null ? pyObjectCallAttr.toString() : TG_TOKEN_ENC;
+            if (string != null && !string.trim().isEmpty()) {
+                return string;
+            }
+            PyObject pyObjectCallAttr2 = module.callAttr("get_port", new Object[0]);
+            int iIntValue = pyObjectCallAttr2 != null ? ((Integer) pyObjectCallAttr2.toJava(Integer.TYPE)).intValue() : 0;
+            if (iIntValue > 0) {
+                this.serverPort = iIntValue;
+                startKeepAlive();
+                this.uiHandler.post(new d(this, "http://127.0.0.1:" + iIntValue + "/", 3));
+                /* Last-resort net: even if the page load never reports back, leave the splash. */
+                hideSplashLater(8000L);
+                return null;
+            }
+            try {
+                Thread.sleep(250L);
+            } catch (InterruptedException unused) {
+                return "Engine start interrupted.";
+            }
+        }
+        return "Engine 60s ke andar ready nahi hua (timeout).";
     }
 
     private void startSplashWatchdog() {
-        this.uiHandler.postDelayed(new c(7, this), 35000L);
+        this.uiHandler.postDelayed(new c(7, this), 20000L);
+    }
+
+    private void setSplashStatus(final String str) {
+        this.uiHandler.post(new Runnable() { // from class: com.rushiapp.guild.MainActivity.2
+            @Override // java.lang.Runnable
+            public void run() {
+                try {
+                    if (MainActivity.this.statusText != null) {
+                        MainActivity.this.statusText.setText(str);
+                        MainActivity.this.statusText.setVisibility(0);
+                    }
+                } catch (Throwable unused) {
+                }
+            }
+        });
+    }
+
+    private void hideSplashLater(long j) {
+        this.uiHandler.postDelayed(new c(2, this), Math.max(0L, j));
+    }
+
+    /* Writes an offline error page (webview) with a working RETRY button. */
+    public void showFallback(final String str, final String str2) {
+        this.uiHandler.post(new Runnable() { // from class: com.rushiapp.guild.MainActivity.3
+            @Override // java.lang.Runnable
+            public void run() {
+                try {
+                    WebView webView = MainActivity.this.webView;
+                    if (webView == null) {
+                        return;
+                    }
+                    View view = MainActivity.this.splash;
+                    if (view != null) {
+                        view.setVisibility(8);
+                    }
+                    LinearLayout linearLayout = MainActivity.this.blocker;
+                    if (linearLayout != null) {
+                        linearLayout.setVisibility(8);
+                    }
+                    String html = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                            + "<style>body{margin:0;background:#05060a;color:#e7e6f0;font-family:system-ui,-apple-system,sans-serif;padding:26px}"
+                            + ".t{color:#8c7536;font-size:10px;letter-spacing:.3em}h1{color:#ff6b84;font-size:21px;letter-spacing:.05em;margin:8px 0 14px}"
+                            + "pre{white-space:pre-wrap;word-break:break-word;background:#0b1020;border:1px solid #1e2a52;border-radius:12px;padding:14px;font-size:11.5px;line-height:1.5;color:#b9c6ee;max-height:44vh;overflow:auto}"
+                            + "button{margin-top:18px;width:100%;padding:14px;border:0;border-radius:12px;background:linear-gradient(100deg,#4F46E5,#7C3AED);color:#fff;font-weight:700;letter-spacing:.08em;font-size:13px}"
+                            + "</style></head><body><div class='t'>NEXVO MODS</div><h1>" + escHtml(str) + "</h1>"
+                            + "<pre>" + escHtml(str2) + "</pre>"
+                            + "<button onclick="try{NexvoBridge.retry()}catch(e){}">RETRY</button></body></html>";
+                    webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+                } catch (Throwable th) {
+                    Log.e(TAG, "fallback page fail", th);
+                }
+            }
+        });
+    }
+
+    /* Called from the RETRY button of the fallback page through the JS bridge. */
+    public void retryBoot() {
+        this.bootStarted = false;
+        this.pageLoaded = false;
+        this.serverPort = 0;
+        this.uiHandler.post(new Runnable() { // from class: com.rushiapp.guild.MainActivity.4
+            @Override // java.lang.Runnable
+            public void run() {
+                try {
+                    if (MainActivity.this.blocker != null) {
+                        MainActivity.this.blocker.setVisibility(8);
+                    }
+                    if (MainActivity.this.splash != null) {
+                        MainActivity.this.splash.setVisibility(0);
+                    }
+                    if (MainActivity.this.progressBar != null) {
+                        MainActivity.this.progressBar.setVisibility(0);
+                    }
+                    if (MainActivity.this.statusText != null) {
+                        MainActivity.this.statusText.setTextSize(11.0f);
+                        MainActivity.this.statusText.setText("RETRY HO RAHA HAI…");
+                    }
+                } catch (Throwable unused) {
+                }
+            }
+        });
+        startBoot();
+    }
+
+    private static String escHtml(String str) {
+        if (str == null) {
+            return TG_TOKEN_ENC;
+        }
+        return str.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
     private void startTamperVibrate() {
