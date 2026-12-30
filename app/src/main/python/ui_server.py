@@ -478,6 +478,35 @@ class LauncherController:
         self.push_log(f"[i] Banned purge: {len(removed)} IDs pool+file se hata diye")
         return len(removed)
 
+    def delete_accounts(self, uids):
+        """User-triggered delete: pool + file se hatao. Banned list me NAHI daalte,
+        taaki dobara import karne par account wapas aa sake."""
+        want = {str(u) for u in (uids or []) if u}
+        if not want:
+            return 0
+        with self.lock:
+            removed = [a for a in self.accounts if str(a["uid"]) in want]
+            if not removed:
+                return 0
+            self.accounts = [a for a in self.accounts if str(a["uid"]) not in want]
+            self._rebuild_indices()
+            try:
+                remaining = []
+                for a in self.accounts:
+                    row = {"uid": a["uid"], "password": a["password"]}
+                    for _k in ("ingame_name", "ingame_uid", "region", "game_uid", "account_id", "nickname"):
+                        if a.get(_k):
+                            row[_k] = a[_k]
+                    if a.get("honour_score") is not None:
+                        row["honour_score"] = a["honour_score"]
+                    remaining.append(row)
+                with open(self.accounts_path, "w", encoding="utf-8") as f:
+                    json.dump(remaining, f, indent=2)
+            except Exception:
+                pass
+        self.push_log(f"[i] Delete: {len(removed)} account(s) pool se hata diye")
+        return len(removed)
+
     def get_logs(self, since: int = 0):
         with self.lock:
             items = [x for x in self.logs if x["id"] > since]
@@ -1602,6 +1631,18 @@ class UIHandler(BaseHTTPRequestHandler):
             self._send_json(200, _st)
         elif parsed.path == "/api/accounts":
             self._send_json(200, CONTROLLER.get_accounts_safe())
+        elif parsed.path == "/api/accounts/export":
+            rows = []
+            with CONTROLLER.lock:
+                for a in CONTROLLER.accounts:
+                    row = {"uid": a.get("uid", ""), "password": a.get("password", "")}
+                    for _k in ("ingame_name", "ingame_uid", "region", "game_uid", "account_id", "nickname"):
+                        if a.get(_k):
+                            row[_k] = a[_k]
+                    if a.get("honour_score") is not None:
+                        row["honour_score"] = a["honour_score"]
+                    rows.append(row)
+            self._send_json(200, {"ok": True, "count": len(rows), "accounts": rows})
         elif parsed.path == "/api/logs":
             qs = urllib.parse.parse_qs(parsed.query)
             since = int((qs.get("since") or ["0"])[0])
@@ -1749,6 +1790,17 @@ class UIHandler(BaseHTTPRequestHandler):
             else:
                 msg = "Koi generation chal nahi rahi thi"
             self._send_json(200, {"ok": True, "stopped": stopped_ok, "message": msg, "gen": _gen_state()})
+        elif parsed.path == "/api/account/delete":
+            _uid = str(body.get("uid") or "").strip() if isinstance(body, dict) else ""
+            if not _uid:
+                self._send_json(400, {"ok": False, "message": "uid chahiye"})
+            else:
+                _n = CONTROLLER.delete_accounts([_uid])
+                self._send_json(200, {
+                    "ok": True,
+                    "removed": _n,
+                    "message": ("Account delete ho gaya" if _n else "Ye account pool me nahi mila"),
+                })
         elif parsed.path == "/api/account/start":
             ok_flag, msg = CONTROLLER.start_account(str(body.get("uid", "")), body)
             self._send_json(200 if ok_flag else 409, {"ok": ok_flag, "message": msg})
