@@ -33,6 +33,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     private var genPct: TextView? = null
     private var genBar: LevelBar? = null
     private var genStop: PillButton? = null
+    private var genErr: TextView? = null
 
     private var mapInput: EditText? = null
     private var runBtn: PillButton? = null
@@ -282,6 +283,13 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             }
         }
         card.addView(stop)
+
+        val errLine = UI.text(c, "", 10.5f, p.red)
+        errLine.setPadding(0, c.dp(10f), 0, 0)
+        errLine.visibility = View.GONE
+        card.addView(errLine)
+        genErr = errLine
+
         genStop = stop
         genCard = card
         return card
@@ -506,6 +514,13 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         floatBtn?.setGlyph(if (on) GlyphView.G.CLOSE else GlyphView.G.INFO)
     }
 
+    private fun shortErr(raw: String): String {
+        var t = raw.replace("\n", " ").replace("\r", " ").trim()
+        t = t.replace(Regex("\\s+"), " ")
+        if (t.length > 190) t = t.take(190) + "…"
+        return t
+    }
+
     private fun showLicense() {
         Api.get("/api/license") { code, o ->
             if (code == 200 && o != null) {
@@ -572,6 +587,10 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             }, 3600)
         }
 
+        val reason = o.optString("last_error", "").ifBlank { o.optString("error", "") }
+        genErr?.text = if (reason.isBlank()) "" else "Reason: " + shortErr(reason)
+        genErr?.visibility = if (reason.isBlank()) View.GONE else View.VISIBLE
+
         val pct = if (requested > 0) (done * 100 / requested).coerceIn(0, 100) else 0
         genBar?.percent = pct / 100f
         genPct?.text = pct.toString() + "%"
@@ -586,7 +605,13 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             a.toast("Account generation start ho gayi")
         }
         if (!running && wasGen) {
-            a.toast(if (done > 0) "Generation complete — " + done + " accounts" else "Generation band ho gayi", done > 0)
+            if (done > 0) {
+                a.toast("Generation complete — " + done + " accounts")
+            } else if (reason.isNotBlank()) {
+                a.toast("Generate fail: " + shortErr(reason), false)
+            } else {
+                a.toast("Generation band ho gayi — koi account nahi bana", false)
+            }
         }
         wasGen = running
         refreshFloatBtn()
