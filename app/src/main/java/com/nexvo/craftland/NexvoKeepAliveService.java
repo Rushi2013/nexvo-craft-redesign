@@ -24,7 +24,7 @@ public class NexvoKeepAliveService extends Service {
         int i = Build.VERSION.SDK_INT;
         PendingIntent activity = PendingIntent.getActivity(this, 0, intent, 201326592);
         Notification.Builder builderA = i >= 26 ? b.a(this) : new Notification.Builder(this);
-        builderA.setSmallIcon(R.mipmap.ic_launcher).setContentTitle("NEXVO MODS").setContentText("CraftLand control running — tap to open").setOngoing(true).setContentIntent(activity);
+        builderA.setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle("NEXVO MODS").setContentText("CraftLand control running — tap to open").setOngoing(true).setContentIntent(activity);
         return builderA.build();
     }
 
