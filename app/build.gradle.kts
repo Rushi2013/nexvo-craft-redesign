@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("com.chaquo.python")
+    id("org.jetbrains.kotlin.android")
 }
 
 android {
@@ -10,8 +11,8 @@ android {
         applicationId = "com.rushiapp.guild"
         minSdk = 24
         targetSdk = 34
-        versionCode = 33
-        versionName = "6.0"
+        versionCode = 34
+        versionName = "6.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8

@@ -1,0 +1,601 @@
+package com.rushiapp.guild
+
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+
+class HomeScreen(a: MainActivity) : Screen(a) {
+
+    private var statTotal: TextView? = null
+    private var statOnline: TextView? = null
+    private var statOffline: TextView? = null
+    private var selPill: TextView? = null
+    private var runPill: TextView? = null
+    private var verPill: TextView? = null
+
+    private val chips = ArrayList<TextView>()
+    private val regionPills = ArrayList<TextView>()
+
+    private var genBtn: PillButton? = null
+    private var genCard: LinearLayout? = null
+    private var genTitle: TextView? = null
+    private var genSub: TextView? = null
+    private var genPct: TextView? = null
+    private var genBar: LevelBar? = null
+    private var genStop: PillButton? = null
+
+    private var mapInput: EditText? = null
+    private var runBtn: PillButton? = null
+    private var floatBtn: PillButton? = null
+    private var uptime: TextView? = null
+    private var created: TextView? = null
+
+    private var wasRunning = false
+    private var wasGen = false
+    private var genHideAt = 0L
+    private val handler = Handler(Looper.getMainLooper())
+
+    /* ------------------------------------------------------------------ build */
+
+    override fun build(): View {
+        val c = a
+        val scroll = UI.scroll(c)
+        val body = UI.pageBody(c, p)
+        scroll.addView(body)
+
+        body.addView(header())
+        body.addView(UI.gap(c, 14f))
+        body.addView(statsRow())
+        body.addView(UI.gap(c, 4f))
+        body.addView(generateCard())
+        body.addView(genProgressCard())
+        body.addView(runnerCard())
+
+        val foot = UI.text(c, "OWNER & DEVELOPER · @rushikeshsapkal_96k", 10f, p.dim)
+        foot.gravity = Gravity.CENTER
+        foot.setPadding(0, c.dp(6f), 0, c.dp(4f))
+        body.addView(foot)
+
+        genCard?.visibility = View.GONE
+        updateChips()
+        updateRegions()
+        return scroll
+    }
+
+    private fun header(): View {
+        val c = a
+        val head = UI.row(c)
+        val col = UI.column(c)
+        col.addView(UI.text(c, "NEXVO MODS", 22f, p.text, true))
+        val sub = UI.text(c, "CRAFTLAND · FREE FIRE BOT CONTROL", 9.5f, p.muted, true)
+        sub.letterSpacing = 0.1f
+        col.addView(sub)
+        head.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        runPill = UI.pill(c, "IDLE", p.muted, p.chip)
+        head.addView(runPill)
+        head.addView(iconBtn(GlyphView.G.PALETTE) { a.cycleTheme() })
+        head.addView(iconBtn(GlyphView.G.BELL) { showLicense() })
+        return head
+    }
+
+    private fun iconBtn(g: GlyphView.G, onClick: () -> Unit): FrameLayout {
+        val c = a
+        val holder = UI.iconCircle(c, g, p.muted, p.chip, 38)
+        val lp = LinearLayout.LayoutParams(c.dp(38f), c.dp(38f))
+        lp.leftMargin = c.dp(8f)
+        holder.layoutParams = lp
+        holder.isClickable = true
+        holder.setOnClickListener { onClick() }
+        return holder
+    }
+
+    private fun statsRow(): View {
+        val c = a
+        val row = UI.row(c)
+        val total = statCard("Total", GlyphView.G.USERS, p.accent1)
+        val online = statCard("Online", GlyphView.G.WIFI, p.green)
+        val offline = statCard("Offline", GlyphView.G.WIFI, p.red)
+        statTotal = total.second
+        statOnline = online.second
+        statOffline = offline.second
+        val lp1 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        lp1.rightMargin = c.dp(8f)
+        row.addView(total.first, lp1)
+        val lp2 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        lp2.rightMargin = c.dp(8f)
+        row.addView(online.first, lp2)
+        row.addView(offline.first, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        return row
+    }
+
+    private fun statCard(label: String, g: GlyphView.G, color: Int): Pair<View, TextView> {
+        val c = a
+        val card = LinearLayout(c)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = UI.rounded(c, p.card, 16f, p.stroke, 1f)
+        card.setPadding(c.dp(12f), c.dp(12f), c.dp(12f), c.dp(12f))
+
+        val tile = UI.iconCircle(c, g, color, UI.alpha(color, 0.16f), 28)
+        card.addView(tile)
+        card.addView(UI.gap(c, 8f))
+        card.addView(UI.text(c, label, 10.5f, p.muted, true))
+        val value = UI.text(c, "0", 21f, p.text, true)
+        card.addView(value)
+        return card to value
+    }
+
+    private fun generateCard(): View {
+        val c = a
+        val card = UI.card(c, p)
+
+        val head = UI.row(c)
+        head.addView(UI.title(c, "Select Accounts", p),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        selPill = UI.pill(c, Prefs.genCount.toString() + " selected", p.accent1, UI.alpha(p.accent1, 0.16f))
+        head.addView(selPill)
+        card.addView(head)
+        card.addView(UI.gap(c, 12f))
+
+        val counts = Fmt.presets
+        var i = 0
+        while (i < counts.size) {
+            val row = UI.row(c)
+            var j = 0
+            while (j < 3 && i + j < counts.size) {
+                val n = counts[i + j]
+                val chip = chipView(n.toString())
+                val lp = LinearLayout.LayoutParams(0, c.dp(46f), 1f)
+                lp.rightMargin = if (j < 2) c.dp(8f) else 0
+                row.addView(chip, lp)
+                chips.add(chip)
+                j++
+            }
+            card.addView(row)
+            if (i + 3 < counts.size) card.addView(UI.gap(c, 8f))
+            i += 3
+        }
+
+        card.addView(UI.gap(c, 16f))
+        card.addView(UI.label(c, "Server Select", p))
+        card.addView(UI.gap(c, 8f))
+
+        val hs = HorizontalScrollView(c)
+        hs.isHorizontalScrollBarEnabled = false
+        val strip = UI.row(c)
+        strip.setPadding(0, 0, c.dp(8f), 0)
+        for (code in Fmt.regions) {
+            val tp = TextView(c)
+            tp.text = code
+            tp.textSize = 12f
+            tp.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            tp.setPadding(c.dp(14f), c.dp(9f), c.dp(14f), c.dp(9f))
+            tp.isClickable = true
+            tp.setOnClickListener {
+                Prefs.region = code
+                updateRegions()
+                a.toast("Server: " + Fmt.regionName(code))
+            }
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            lp.rightMargin = c.dp(8f)
+            strip.addView(tp, lp)
+            regionPills.add(tp)
+        }
+        hs.addView(strip)
+        card.addView(hs)
+
+        card.addView(UI.gap(c, 16f))
+        val gen = PillButton(c, p)
+        gen.setLabel("Generate Accounts")
+        gen.setGlyph(GlyphView.G.BOLT)
+        gen.setOnClickListener { doGenerate() }
+        card.addView(gen)
+        genBtn = gen
+        return card
+    }
+
+    private fun chipView(label: String): TextView {
+        val c = a
+        val t = TextView(c)
+        t.text = label
+        t.gravity = Gravity.CENTER
+        t.textSize = 14f
+        t.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        t.isClickable = true
+        t.setOnClickListener {
+            Prefs.genCount = label.toIntOrNull() ?: 10
+            updateChips()
+        }
+        return t
+    }
+
+    private fun updateChips() {
+        val c = a
+        for (v in chips) {
+            val on = (v.text.toString().toIntOrNull() ?: 0) == Prefs.genCount
+            v.background = if (on) UI.grad(c, p.accent1, p.accent2, 13f)
+            else UI.rounded(c, p.chip, 13f, p.stroke, 1f)
+            v.setTextColor(if (on) p.onAccent else p.text)
+        }
+        selPill?.text = Prefs.genCount.toString() + " selected"
+    }
+
+    private fun updateRegions() {
+        val c = a
+        for (v in regionPills) {
+            val on = v.text.toString() == Prefs.region
+            v.background = if (on) UI.grad(c, p.accent1, p.accent2, 12f)
+            else UI.rounded(c, p.chip, 12f, p.stroke, 1f)
+            v.setTextColor(if (on) p.onAccent else p.muted)
+        }
+    }
+
+    private fun genProgressCard(): View {
+        val c = a
+        val card = UI.card(c, p)
+
+        val top = UI.row(c)
+        val bolt = UI.iconCircle(c, GlyphView.G.BOLT, p.accent2, UI.alpha(p.accent2, 0.18f), 38)
+        top.addView(bolt)
+        val col = UI.column(c)
+        val t = UI.text(c, "Generating accounts…", 14f, p.text, true)
+        val s = UI.text(c, "Engine chal rahi hai", 11f, p.muted)
+        col.addView(t)
+        col.addView(s)
+        genTitle = t
+        genSub = s
+        val clp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        clp.leftMargin = c.dp(10f)
+        top.addView(col, clp)
+        genPct = UI.text(c, "0%", 14f, p.accent2, true)
+        top.addView(genPct)
+        card.addView(top)
+
+        card.addView(UI.gap(c, 12f))
+        val bar = LevelBar(c, p)
+        card.addView(bar)
+        genBar = bar
+
+        card.addView(UI.gap(c, 12f))
+        val stop = PillButton(c, p)
+        stop.style("ghost")
+        stop.setLabel("Stop Generation")
+        stop.setGlyph(GlyphView.G.STOP)
+        stop.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, c.dp(46f)
+        )
+        stop.setOnClickListener {
+            Api.post("/api/generate-accounts/stop", JSONObject()) { code, o ->
+                a.toast(if (o != null) Api.str(o, "message", "Stop bheja gaya") else "Stop fail", code / 100 == 2)
+            }
+        }
+        card.addView(stop)
+        genStop = stop
+        genCard = card
+        return card
+    }
+
+    private fun runnerCard(): View {
+        val c = a
+        val card = UI.card(c, p)
+
+        card.addView(UI.title(c, "Match Runner", p))
+        card.addView(UI.text(c, "Free Fire map code daalo — bots usi match me join karenge", 11f, p.muted))
+        card.addView(UI.gap(c, 12f))
+
+        card.addView(UI.label(c, "Free Fire Map Code", p))
+        card.addView(UI.gap(c, 6f))
+        val input = UI.input(c, p, "Map code / #FREEFIRE…", Prefs.mapCode)
+        input.setOnFocusChangeListener { _, _ ->
+            Prefs.mapCode = input.text.toString().trim()
+        }
+        card.addView(input)
+        mapInput = input
+
+        val tools = UI.row(c)
+        val paste = UI.pill(c, "PASTE", p.accent1, UI.alpha(p.accent1, 0.14f))
+        paste.isClickable = true
+        paste.setOnClickListener { pasteMap(input) }
+        val clear = UI.pill(c, "CLEAR", p.muted, p.chip)
+        clear.isClickable = true
+        clear.setOnClickListener {
+            input.setText("")
+            Prefs.mapCode = ""
+        }
+        tools.addView(paste)
+        tools.addView(UI.hgap(c, 8f))
+        tools.addView(clear)
+        val tl = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        tl.topMargin = c.dp(10f)
+        card.addView(tools, tl)
+
+        card.addView(UI.gap(c, 14f))
+        val run = PillButton(c, p)
+        run.setLabel("Start")
+        run.setGlyph(GlyphView.G.PLAY)
+        run.setOnClickListener { toggleRun() }
+        card.addView(run)
+        runBtn = run
+
+        card.addView(UI.gap(c, 10f))
+        val fl = PillButton(c, p)
+        fl.style("ghost")
+        fl.setLabel("Start Floating Window")
+        fl.setGlyph(GlyphView.G.INFO)
+        fl.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, c.dp(50f)
+        )
+        fl.setOnClickListener { toggleFloat() }
+        card.addView(fl)
+        floatBtn = fl
+
+        card.addView(UI.gap(c, 14f))
+        val minis = UI.row(c)
+        val up = miniCard("UPTIME", "00:00:00", GlyphView.G.REFRESH)
+        val cr = miniCard("ACCOUNTS", "0", GlyphView.G.USERS)
+        uptime = up.second
+        created = cr.second
+        val ml1 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        ml1.rightMargin = c.dp(8f)
+        minis.addView(up.first, ml1)
+        minis.addView(cr.first, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(minis)
+
+        card.addView(UI.gap(c, 12f))
+        verPill = UI.pill(c, "v6.0 · native", p.dim, p.chip, 10f)
+        card.addView(verPill)
+        return card
+    }
+
+    private fun miniCard(label: String, value: String, g: GlyphView.G): Pair<View, TextView> {
+        val c = a
+        val box = LinearLayout(c)
+        box.orientation = LinearLayout.VERTICAL
+        box.background = UI.rounded(c, p.card2, 14f, p.stroke, 1f)
+        box.setPadding(c.dp(12f), c.dp(10f), c.dp(12f), c.dp(10f))
+        val top = UI.row(c)
+        val glyph = GlyphView(c)
+        glyph.set(g, p.muted)
+        val gs = c.dp(13f)
+        glyph.layoutParams = LinearLayout.LayoutParams(gs, gs)
+        top.addView(glyph)
+        val l = UI.text(c, label, 9.5f, p.muted, true)
+        l.letterSpacing = 0.08f
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.leftMargin = c.dp(6f)
+        top.addView(l, lp)
+        box.addView(top)
+        box.addView(UI.gap(c, 6f))
+        val v = UI.text(c, value, 16f, p.text, true)
+        v.typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.BOLD)
+        box.addView(v)
+        return box to v
+    }
+
+    /* --------------------------------------------------------------- actions */
+
+    private fun pasteMap(input: EditText) {
+        try {
+            val cm = a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val clip = cm.primaryClip
+            if (clip != null && clip.itemCount > 0) {
+                val txt = clip.getItemAt(0).coerceToText(a).toString().trim()
+                if (txt.isNotEmpty()) {
+                    input.setText(txt)
+                    Prefs.mapCode = txt
+                    a.toast("Map code paste ho gaya")
+                    return
+                }
+            }
+            a.toast("Clipboard khali hai", false)
+        } catch (e: Exception) {
+            a.toast("Paste fail", false)
+        }
+    }
+
+    private fun doGenerate() {
+        val c = a
+        val count = Prefs.genCount
+        val region = if (Prefs.region == "ALL") "IND" else Prefs.region
+        val body = JSONObject()
+        try {
+            body.put("count", count)
+            body.put("region", region)
+            body.put("threads", if (count >= 400) 400 else if (count >= 100) 128 else 64)
+        } catch (e: Exception) { }
+        genBtn?.isEnabled = false
+        genBtn?.dim(true)
+        a.toast("Generate start: " + count + " accounts (" + Fmt.regionName(region) + ")")
+        Api.post("/api/generate-accounts", body) { code, o ->
+            genBtn?.isEnabled = true
+            genBtn?.dim(false)
+            val msg = if (o != null) Api.str(o, "message", "") else ""
+            a.toast(msg.ifBlank { if (code / 100 == 2) "Generate start" else "Generate fail" }, code / 100 == 2)
+            genCard?.visibility = View.VISIBLE
+            wasGen = true
+        }
+    }
+
+    private fun toggleRun() {
+        val input = mapInput
+        val code = input?.text?.toString()?.trim() ?: ""
+        val running = a.status?.optBoolean("running", false) ?: false
+        if (running) {
+            Api.post("/api/stop", JSONObject()) { c2, o ->
+                a.toast(if (o != null) Api.str(o, "message", "Stopped") else "Stop fail", c2 / 100 == 2)
+            }
+            return
+        }
+        if (code.isEmpty()) {
+            a.toast("Pehle Free Fire map code daalo", false)
+            input?.requestFocus()
+            return
+        }
+        Prefs.mapCode = code
+
+        val region = Prefs.region
+        val pool = ArrayList<String>()
+        for (i in 0 until a.accounts.length()) {
+            val o = a.accounts.optJSONObject(i) ?: continue
+            val st = o.optString("status", "")
+            if (st == "banned") continue
+            if (region != "ALL" && Fmt.region(o) != region) continue
+            pool.add(o.optString("uid", ""))
+        }
+        if (pool.isEmpty()) {
+            a.toast("Is server (" + Fmt.regionName(region) + ") ka koi account nahi — pehle generate/import karo", false)
+            return
+        }
+        val uids = JSONArray()
+        for (u in pool) uids.put(u)
+
+        val body = JSONObject()
+        try {
+            body.put("map_code", code)
+            body.put("max_matches", Math.max(1000, pool.size))
+            body.put("rejoin_delay", 320)
+            body.put("lifetime", 320)
+            body.put("selected_uids", uids)
+            body.put("region", if (region == "ALL") "" else region)
+        } catch (e: Exception) { }
+
+        runBtn?.isEnabled = false
+        runBtn?.dim(true)
+        Api.post("/api/start", body) { c2, o ->
+            runBtn?.isEnabled = true
+            runBtn?.dim(false)
+            val msg = if (o != null) Api.str(o, "message", "") else ""
+            val ok = c2 / 100 == 2 && (o == null || o.optBoolean("ok", true))
+            a.toast(msg.ifBlank { if (ok) "Session started" else "Start fail" }, ok)
+            if (ok) a.toast(pool.size.toString() + " bots map " + code + " me join kar rahe hain")
+        }
+    }
+
+    private fun toggleFloat() {
+        if (Floating.isShowing) {
+            Floating.hide(a)
+            a.toast("Floating window band ho gaya")
+        } else if (!a.hasOverlay()) {
+            a.requestOverlayPermission()
+        } else {
+            Floating.show(a)
+            a.toast("Floating window on ho gaya")
+        }
+        refreshFloatBtn()
+    }
+
+    private fun refreshFloatBtn() {
+        val on = Floating.isShowing
+        floatBtn?.setLabel(if (on) "Stop Floating Window" else "Start Floating Window")
+        floatBtn?.setGlyph(if (on) GlyphView.G.CLOSE else GlyphView.G.INFO)
+    }
+
+    private fun showLicense() {
+        Api.get("/api/license") { code, o ->
+            if (code == 200 && o != null) {
+                val v = Api.str(o, "version", "6.0")
+                var msg = "Nexvo Mods v" + v
+                val exp = Api.str(o, "expiry", "")
+                if (exp.isNotEmpty()) msg += " · " + exp
+                a.toast(msg)
+                setVersion(v)
+            } else {
+                a.toast("License info nahi mili", false)
+            }
+        }
+    }
+
+    fun setVersion(v: String) {
+        verPill?.text = "v" + v + " · native"
+    }
+
+    /* -------------------------------------------------------------- updates */
+
+    override fun onStatus(o: JSONObject) {
+        val counts = o.optJSONObject("id_counts")
+        val total = o.optInt("account_count", a.accounts.length())
+        val online = if (counts != null) counts.optInt("available", 0) + counts.optInt("in_match", 0) else 0
+        val offline = Math.max(0, total - online)
+
+        statTotal?.text = Fmt.num(total)
+        statOnline?.text = Fmt.num(online)
+        statOffline?.text = Fmt.num(offline)
+        created?.text = Fmt.num(total)
+
+        val running = o.optBoolean("running", false)
+        uptime?.text = Fmt.clock(if (running) o.optInt("elapsed", 0) else 0)
+
+        runPill?.text = if (running) "RUNNING" else "IDLE"
+        runPill?.setTextColor(if (running) p.accent1 else p.muted)
+        runPill?.background = UI.rounded(a, if (running) UI.alpha(p.accent1, 0.16f) else p.chip, 9f)
+
+        runBtn?.setLabel(if (running) "Stop" else "Start")
+        runBtn?.setGlyph(if (running) GlyphView.G.STOP else GlyphView.G.PLAY)
+        runBtn?.style(if (running) "red" else "green")
+
+        if (running && !wasRunning) a.toast("Match runner chalu hai — bots join kar rahe hain")
+        if (!running && wasRunning) a.toast("Match runner band ho gaya")
+        wasRunning = running
+        refreshFloatBtn()
+    }
+
+    override fun onGen(o: JSONObject) {
+        val running = o.optBoolean("running", false)
+        val requested = o.optInt("requested", 0)
+        val done = o.optInt("done", 0)
+        val failed = o.optInt("failed", 0)
+
+        if (running) {
+            genCard?.visibility = View.VISIBLE
+        } else if (wasGen) {
+            genCard?.visibility = View.VISIBLE
+            handler.postDelayed({
+                if (!(a.gen?.optBoolean("running", false) ?: false)) {
+                    genCard?.visibility = View.GONE
+                }
+            }, 3600)
+        }
+
+        val pct = if (requested > 0) (done * 100 / requested).coerceIn(0, 100) else 0
+        genBar?.percent = pct / 100f
+        genPct?.text = pct.toString() + "%"
+        genTitle?.text = if (running) "Generating accounts…" else "Generation ruk gayi"
+        genSub?.text = if (running)
+            done.toString() + " / " + requested + " ban gaye" + (if (failed > 0) " · " + failed + " fail" else "")
+        else if (requested > 0) "Last run: " + done + " created"
+        else "Engine idle hai"
+
+        if (running && !wasGen) {
+            genCard?.visibility = View.VISIBLE
+            a.toast("Account generation start ho gayi")
+        }
+        if (!running && wasGen) {
+            a.toast(if (done > 0) "Generation complete — " + done + " accounts" else "Generation band ho gayi", done > 0)
+        }
+        wasGen = running
+        refreshFloatBtn()
+    }
+
+    override fun onAccounts(arr: JSONArray) {
+        if (a.status == null) {
+            statTotal?.text = Fmt.num(arr.length())
+            created?.text = Fmt.num(arr.length())
+        }
+    }
+}
