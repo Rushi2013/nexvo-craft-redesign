@@ -1558,38 +1558,208 @@ def _login_once(uid, pwd, region=None, proxy=None):
             "open_id": oid, "access_token": at}
 
 
-def request_join_clan(jwt, guild_uid, acc_id=None, region=REGION, uid=None,
-                      client_ip=None, client_base=None, proxy=None,
-                      timeout=15):
-    """Guild (clan) join request — real client-base POST.
+_RE_CLAN_CODE = re.compile(r"BR_[A-Z0-9_]{3,}")
 
-    Reference app "RequestJoinClan" action: bots online hote hi online Guild
-    UID ke liye join request bhejte hain; guild approval maangta hai to
-    request leader ke paas jaati hai (leader accept karega tab membership).
-    Response ka body engine-specific hai, isliye caller ko HTTP status +
-    short body lautate hain — jo bhi server kahe wahi log hota hai.
+
+def _clan_error_code(raw):
+    """Garena ke clan error codes (BR_CLAN_*) raw response se nikaalo."""
+    try:
+        txt = (raw.decode("latin-1", "ignore")
+               if isinstance(raw, (bytes, bytearray)) else str(raw or ""))
+    except Exception:
+        txt = ""
+    m = _RE_CLAN_CODE.search(txt)
+    return m.group(0) if m else ""
+
+
+def _proto_scan(buf, depth=0, varints=None, strings=None):
+    """Protobuf ko recursively padho → (varints set, printable strings list)."""
+    if varints is None:
+        varints = set()
+    if strings is None:
+        strings = []
+    try:
+        d = _parse(buf, 0)
+    except Exception:
+        return varints, strings
+    if not isinstance(d, dict):
+        return varints, strings
+    for _k, _v in d.items():
+        vals = _v if isinstance(_v, list) else [_v]
+        for item in vals:
+            if isinstance(item, (bytes, bytearray)):
+                try:
+                    txt = bytes(item).decode("ascii")
+                    if len(txt) >= 3 and txt.isprintable():
+                        strings.append(txt)
+                except Exception:
+                    pass
+                if depth < 4:
+                    _proto_scan(bytes(item), depth + 1, varints, strings)
+            elif isinstance(item, int):
+                varints.add(item)
+    return varints, strings
+
+
+def _clan_base(region, client_base=None):
+    login_reg = _login_region_key(_canonical_login_region(region))
+    return (client_base or region_client(login_reg)).rstrip("/")
+
+
+def request_join_clan(jwt, clan_id, region=REGION, uid=None, client_ip=None,
+                      client_base=None, proxy=None, timeout=15, app_type=0):
+    """POST /RequestJoinClan — asli FF schema (APK dump):
+
+        CSJoinClanReq {
+            uint64 clan_id = 1;      // numeric guild/clan id
+            ApplicationType type = 2; // 0 = normal application
+        }
+
+    `clan_id` **numeric** hona chahiye (guild UID hi clan id hai). Pehle hum
+    yahan string bhej rahe the — isi liye server request reject kar deta tha
+    aur bots guild me join nahi hote the.
+
+    Return: (http_status, BR_CLAN_* error code ya "", body length)
+      * 200 + khaali body = application register ho gayi (leader approval pending)
+      * BR_CLAN_SAME_CLAN_REQUEST = pehle se isi clan me request pending
+      * BR_CLAN_TOO_MANY_UNDEALT_REQUESTS = ek hi waqt me ek request allowed
+      * BR_CLAN_NOT_EXIST = galat clan id
     """
+    try:
+        cid = int(str(clan_id).strip())
+    except Exception:
+        raise ValueError(f"clan_id numeric hona chahiye (guild UID): {clan_id!r}")
     reg = _canonical_login_region(region)
-    login_reg = _login_region_key(reg)
-    cbase = (client_base or region_client(login_reg)).rstrip("/")
-    url = cbase + "/RequestJoinClan"
-    fields = {1: str(guild_uid or "")}
-    if acc_id:
-        try:
-            fields[2] = int(acc_id)
-        except Exception:
-            fields[2] = str(acc_id)
-    fields[3] = login_reg
+    cbase = _clan_base(reg, client_base)
+    fields = {1: cid}
+    if int(app_type or 0):
+        fields[2] = int(app_type)
+    proto = _serialize(fields)
     hdrs = _getlogin_headers(jwt, reg, uid=uid, client_ip=client_ip,
                              client_base=cbase)
-    r = _post_with_rotation(url, _serialize(fields), hdrs, proxy=proxy,
-                            timeout=timeout)
-    body = ""
+    r = _post_with_rotation(cbase + "/RequestJoinClan", proto, hdrs,
+                            proxy=proxy, timeout=timeout)
+    raw = r.content or b""
+    return r.status_code, _clan_error_code(raw), len(raw)
+
+
+def search_clan_id(jwt, name, region=REGION, uid=None, client_base=None,
+                   proxy=None, timeout=15):
+    """POST /FuzzySearchClanByName — naam se numeric clan id nikalo."""
+    reg = _canonical_login_region(region)
+    cbase = _clan_base(reg, client_base)
+    proto = _serialize({1: str(name or "").strip()})
+    hdrs = _getlogin_headers(jwt, reg, uid=uid, client_base=cbase)
+    r = _post_with_rotation(cbase + "/FuzzySearchClanByName", proto, hdrs,
+                            proxy=proxy, timeout=timeout)
+    if r.status_code != 200:
+        return 0, f"HTTP {r.status_code}"
+    varints, _strings = _proto_scan(r.content or b"")
+    cands = sorted(v for v in varints if 100000 <= v <= 10 ** 12)
+    return (cands[0] if cands else 0), "search"
+
+
+def clan_member_check(jwt, player_uid, clan_id, region=REGION,
+                      client_base=None, proxy=None, timeout=15):
+    """Profile se verify: player us clan me hai ya nahi.
+
+    /GetPlayerPersonalShow ke jawab me `clanbasicinfo` hota hai jisme clan id
+    aati hai — wahi id profile ke andar milti hai to member maan lete hain.
+    """
+    reg = _canonical_login_region(region)
+    cbase = _clan_base(reg, client_base)
     try:
-        body = (r.text or "")[:120]
+        puid = int(str(player_uid).strip())
+        cid = int(str(clan_id).strip())
     except Exception:
-        body = ""
-    return r.status_code, body
+        return False, "uid/clan id numeric nahi"
+    proto = _serialize({1: puid})
+    hdrs = _getlogin_headers(jwt, reg, uid=str(player_uid), client_base=cbase)
+    r = _post_with_rotation(cbase + "/GetPlayerPersonalShow", proto, hdrs,
+                            proxy=proxy, timeout=timeout)
+    if r.status_code != 200:
+        return False, f"HTTP {r.status_code}"
+    varints, strings = _proto_scan(r.content or b"")
+    if cid in varints:
+        return True, "profile clanbasicinfo"
+    if str(cid) in strings:
+        return True, "profile string"
+    return False, "not in clan"
+
+
+def join_clan(uid, pwd, clan_id, region=None, proxy=None, verify=True,
+              token=None, acc_id=None):
+    """Poora guild join step: (login) → RequestJoinClan → membership check.
+
+    `token` diya ho to login skip (generation ke turant baad wahi JWT use hota
+    hai, taaki 429 na lage). Return dict:
+      {uid, state: joined|requested|failed, code, reason, nickname, acc_id}
+    """
+    out = {"uid": str(uid), "state": "failed", "code": 0, "reason": "",
+           "nickname": "", "acc_id": str(acc_id or "")}
+    jwt = str(token or "")
+    reg = region
+    if not jwt:
+        try:
+            s = login(uid, pwd, region, proxy)
+        except Exception as exc:
+            em = str(exc)
+            low = em.lower()
+            if "429" in em or "too many" in low:
+                out["reason"] = "rate limited (HTTP 429) · retry in a few minutes"
+            elif ("ssl" in low or "connection" in low or "timeout" in low
+                  or "proxy" in low):
+                out["reason"] = "network block (connection/TLS) · proxy ya net check karo"
+            elif "majorlogin" in low:
+                out["reason"] = "login rejected (MajorLogin) · ID/password ya region galat"
+            else:
+                out["reason"] = f"login: {em[:60]}"
+            return out
+        if not s:
+            out["reason"] = "login failed"
+            return out
+        jwt = s["jwt"]
+        reg = s.get("region") or region
+        out["nickname"] = s.get("nickname") or ""
+        out["acc_id"] = str(s.get("acc_id") or "")
+    try:
+        cid = int(str(clan_id).strip())
+    except Exception:
+        out["reason"] = f"guild UID numeric nahi: {clan_id!r}"
+        return out
+    try:
+        code, reason, blen = request_join_clan(jwt, cid, region=reg or REGION,
+                                               uid=str(uid), proxy=proxy)
+    except Exception as exc:
+        out["reason"] = f"request: {str(exc)[:70]}"
+        return out
+    out["code"], out["reason"] = code, reason
+    if code == 200:
+        out["state"] = "requested"
+    if code == 404 or reason == "BR_CLAN_NOT_EXIST":
+        try:
+            found, _why = search_clan_id(jwt, clan_id, region=reg or REGION,
+                                        uid=str(uid), proxy=proxy)
+            if found and found != cid:
+                out["resolved_clan_id"] = found
+                code2, reason2, _b = request_join_clan(
+                    jwt, found, region=reg or REGION, uid=str(uid), proxy=proxy)
+                if code2 == 200:
+                    out.update({"state": "requested", "code": 200,
+                                "reason": f"search→{found}"})
+                    cid = found
+        except Exception:
+            pass
+    if verify:
+        try:
+            member, why = clan_member_check(jwt, uid, cid,
+                                            region=reg or REGION, proxy=proxy)
+            if member:
+                out["state"] = "joined"
+                out["reason"] = why
+        except Exception:
+            pass
+    return out
 
 
 def _workshop_headers(jwt):

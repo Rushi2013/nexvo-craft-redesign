@@ -1328,6 +1328,18 @@ class LauncherController:
                 return False, ("Groups nahi ban paye — har group me 2-4 same-region "
                                "accounts chahiye.")
 
+            # ── GUILD JOIN GATE ────────────────────────────────────────
+            # User rule: jab tak bots guild me join na ho, Start na khule.
+            if guild_uid and not bool(cfg.get("allow_unjoined")):
+                prog = guild_join_progress(self)
+                if prog["total"] and not prog["all_joined"]:
+                    return False, (
+                        f"Guild join pending · {prog['joined']}/{prog['total']} bots joined"
+                        f" ({prog['pending']} approval pending, {prog['failed']} fail,"
+                        f" {prog['none']} abhi bheja nahi). Pehle 'Guild Join' dabao aur"
+                        f" leader se approve karwao — sab joined hote hi Start khul jayega."
+                    )
+
             active_uids = {str(m["uid"]) for sq in squads for m in sq["members"]}
             for a in self.accounts:
                 if str(a["uid"]) in active_uids:
@@ -1484,8 +1496,10 @@ class LauncherController:
         snap = guild_engine.snapshot()
         honours = [v.get("honour_score") for v in snap["accounts"].values()
                    if v.get("honour_score") is not None]
+        prog = guild_join_progress(self)
         return {
             "mode": "guild",
+            "guild_join": prog,
             "br_mode": snap.get("mode", getattr(self, "guild_mode", "BR_RANK")),
             "mode_label": snap.get("mode_label", "BR Ranked"),
             "glory_boost": bool(snap.get("glory_boost",
@@ -1849,60 +1863,186 @@ def _gen_state(mode="craftland"):
     return st
 
 
-def _guild_auto_join(ctl, created):
-    """Generate hote hi sab bots ko online Guild UID me join request bhej deta hai.
-
-    Reference behaviour: "generate par auto guild join" — join request
-    online guild (leader approval) ke paas jaati hai; leader accept kare to
-    membership milti hai. Yahan real API call hoti hai, result console me.
-    """
+def guild_join_progress(ctl):
+    """Kitne bots guild me join ho gaye — Start gate isi par chalta hai."""
     try:
-        import protocol as _proto
         import guild_engine as _ge
-        from concurrent.futures import ThreadPoolExecutor, as_completed
+        stats = _ge.snapshot().get("accounts", {})
+    except Exception:
+        stats = {}
+    total = joined = pending = failed = 0
+    with ctl.lock:
+        accs = list(ctl.accounts)
+    for a in accs:
+        uid = str(a.get("uid") or "")
+        total += 1
+        gs = str((stats.get(uid) or {}).get("guild_state") or "none")
+        if gs == "joined":
+            joined += 1
+        elif gs == "requested":
+            pending += 1
+        elif gs == "failed":
+            failed += 1
+    return {
+        "clan_id": str(getattr(ctl, "guild_uid", "") or ""),
+        "total": total,
+        "joined": joined,
+        "pending": pending,
+        "failed": failed,
+        "none": max(0, total - joined - pending - failed),
+        "all_joined": total > 0 and joined == total,
+    }
 
+
+def guild_join_run(ctl, clan_id=None, tokens=None, verify_only=False, limit=0):
+    """Sab bots ko asli guild join karata hai (RequestJoinClan, numeric clan id).
+
+    `tokens` = {uid: jwt} ho to login skip (generation ke turant baad).
+    Response: guild_join_progress() summary.
+    """
+    import guild_engine as _ge
+    import protocol as _proto
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    clan = str(clan_id or getattr(ctl, "guild_uid", "") or "").strip()
+    if not clan:
+        ctl.push_log(_logfmt.fmt("WARN", "Guild UID daalo · join kaunse guild me hoga?"))
+        return guild_join_progress(ctl)
+    try:
+        int(clan)
+    except Exception:
+        ctl.push_log(_logfmt.fmt(
+            "ERROR", f"Guild UID sirf digits hona chahiye (abhi: {clan})"))
+        return guild_join_progress(ctl)
+
+    with ctl.lock:
+        accs = list(ctl.accounts)
+    if not accs:
+        ctl.push_log(_logfmt.fmt("WARN", "Koi account nahi · pehle generate/import karo"))
+        return guild_join_progress(ctl)
+
+    # Guild UID digits nahi hai (naam daala hai) → clan id search karo
+    if not clan.isdigit():
+        first = accs[0]
+        try:
+            _s = _proto.login(str(first.get("uid")), str(first.get("password")),
+                              first.get("region") or "IND")
+            if _s:
+                cid, _why = _proto.search_clan_id(
+                    _s["jwt"], clan,
+                    region=_s.get("region") or first.get("region") or "IND",
+                    uid=str(first.get("uid")))
+                if cid:
+                    ctl.push_log(_logfmt.fmt(
+                        "INFO", f"Guild '{clan}' ka clan id {cid} mila"))
+                    clan = str(cid)
+                    ctl.guild_uid = clan
+        except Exception:
+            pass
+        if not clan.isdigit():
+            ctl.push_log(_logfmt.fmt(
+                "WARN", f"Guild '{clan}' ka clan id nahi mila · game me Guild ID "
+                        f"(digits) copy karke daalo"))
+            return guild_join_progress(ctl)
+
+    stats = _ge.snapshot().get("accounts", {})
+    todo = []
+    for a in accs:
+        uid = str(a.get("uid") or "")
+        gs = str((stats.get(uid) or {}).get("guild_state") or "none")
+        if gs == "joined":
+            continue
+        todo.append(a)
+    if limit:
+        todo = todo[:int(limit)]
+    if not todo:
+        prog = guild_join_progress(ctl)
+        ctl.push_log(_logfmt.fmt(
+            "READY", f"All bots guild {clan} me joined · {prog['joined']}/{prog['total']}"
+                     f" · Start unlocked"))
+        return prog
+
+    ctl.push_log(_logfmt.fmt(
+        "SYNC", f"Guild {clan} join shuru · {len(todo)} bot"
+                f"{' (verify only)' if verify_only else ''}"))
+
+    def _one(a):
+        uid = str(a.get("uid") or "")
+        try:
+            return _proto.join_clan(
+                uid, str(a.get("password") or ""), clan,
+                region=a.get("region") or "IND",
+                verify=True,
+                token=(tokens or {}).get(uid),
+                acc_id=a.get("account_id"),
+            )
+        except Exception as exc:
+            return {"uid": uid, "state": "failed", "code": 0,
+                    "reason": str(exc)[:80], "nickname": "", "acc_id": ""}
+
+    joined = pending = failed = 0
+    fails = []
+    nick_by_uid = {}
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for fut in as_completed([ex.submit(_one, a) for a in todo]):
+            r = fut.result()
+            uid = str(r.get("uid") or "")
+            st = _ge.set_status(uid, "offline")
+            st["guild_state"] = r.get("state", "failed")
+            st["guild_reason"] = r.get("reason", "")
+            st["guild_code"] = r.get("code", 0)
+            if r.get("nickname"):
+                st["ingame_name"] = r["nickname"]
+                nick_by_uid[uid] = r["nickname"]
+            if r.get("acc_id"):
+                st["ingame_uid"] = r["acc_id"]
+            if r["state"] == "joined":
+                joined += 1
+            elif r["state"] == "requested":
+                pending += 1
+            else:
+                failed += 1
+                if len(fails) < 6:
+                    why = r.get("reason") or f"HTTP {r.get('code')}"
+                    fails.append(f"{uid}: {why}")
+
+    prog = guild_join_progress(ctl)
+    ctl.push_log(_logfmt.fmt(
+        "SYNC", f"Guild {clan} join result · {joined} joined · {pending} pending"
+                f" · {failed} fail · total {prog['joined']}/{prog['total']}"))
+    for line in fails:
+        ctl.push_log(_logfmt.fmt("WARN", f"Guild join fail · {line}"))
+    if prog["all_joined"]:
+        ctl.push_log(_logfmt.fmt(
+            "READY", f"All bots guild {clan} me joined · {prog['joined']}/{prog['total']}"
+                     f" · Start unlocked"))
+    elif pending:
+        ctl.push_log(_logfmt.fmt(
+            "INFO", "Leader ko guild me applications approve karni hongi — "
+                    "approve hone ke baad 'Verify Join' dabao"))
+    return prog
+
+
+def _guild_auto_join(ctl, created):
+    """Generate hote hi bots ko online guild me join karata hai (same JWTs)."""
+    try:
         guild_uid = str(getattr(ctl, "guild_uid", "") or "").strip()
-        if not guild_uid or not getattr(ctl, "auto_join", True):
+        if not guild_uid:
+            ctl.push_log(_logfmt.fmt(
+                "WARN", "Guild UID nahi mila · bots guild me join nahi hue — "
+                        "Guild UID daalo aur 'Guild Join' dabao"))
             return
-        jobs = []
+        if not getattr(ctl, "auto_join", True):
+            return
+        tokens = {}
         for a in created or []:
             if not isinstance(a, dict):
                 continue
-            tok = str(a.get("token") or "").strip()
             uid = str(a.get("uid") or "").strip()
-            if not tok or not uid:
-                continue
-            jobs.append((uid, tok, a.get("account_id"),
-                         str(a.get("region") or "IND").strip().upper() or "IND"))
-        if not jobs:
-            ctl.push_log(_logfmt.fmt("WARN", "Guild auto join skip · token/UID nahi mila"))
-            return
-
-        def _one(job):
-            uid, tok, acc_id, reg = job
-            try:
-                code, _body = _proto.request_join_clan(tok, guild_uid, acc_id, reg, uid)
-                return uid, code
-            except Exception:
-                return uid, -1
-
-        ok = fail = 0
-        with ThreadPoolExecutor(max_workers=8) as ex:
-            for fut in as_completed([ex.submit(_one, j) for j in jobs]):
-                uid, code = fut.result()
-                st = _ge.set_status(uid, "offline")
-                if code == 200:
-                    ok += 1
-                    st["guild_state"] = "requested"
-                else:
-                    fail += 1
-                    st["guild_state"] = "failed"
-        ctl.push_log(_logfmt.fmt(
-            "SYNC", f"Guild {guild_uid} join requests · {ok}/{len(jobs)} bheje"
-                    f" · leader approval pending"))
-        if fail:
-            ctl.push_log(_logfmt.fmt(
-                "WARN", f"Guild join fail · {fail} account(s) · Start par dobara try"))
+            tok = str(a.get("token") or "").strip()
+            if uid and tok:
+                tokens[uid] = tok
+        guild_join_run(ctl, guild_uid, tokens=tokens)
     except Exception:
         pass
 
@@ -2254,6 +2394,34 @@ class UIHandler(BaseHTTPRequestHandler):
 
         if not self._is_authed():
             self._send_json(401, {"ok": False, "error": "Unauthorized"})
+            return
+
+        if parsed.path in ("/api/guild/join", "/api/g/guild/join",
+                           "/api/guild/verify", "/api/g/guild/verify"):
+            if _mode != "guild":
+                self._send_json(200, {"ok": True, "mode": "craftland", "skipped": True})
+                return
+            clan = str(body.get("guild_uid") or body.get("clan_id")
+                       or getattr(CONTROLLER, "guild_uid", "") or "").strip()
+            if clan.startswith("#"):
+                clan = clan[1:].strip()
+            if not clan:
+                self._send_json(400, {"ok": False,
+                                      "message": "Guild UID daalo (sirf digits)"})
+                return
+            CONTROLLER.guild_uid = clan
+            CONTROLLER.push_log(_logfmt.fmt(
+                "INFO", f"Guild {clan} join start · bots login karke application "
+                        f"bhej rahe hain"))
+            threading.Thread(
+                target=guild_join_run,
+                args=(CONTROLLER, clan),
+                kwargs={"verify_only": parsed.path.endswith("verify")},
+                daemon=True,
+            ).start()
+            prog = guild_join_progress(CONTROLLER)
+            self._send_json(200, {"ok": True, "started": True,
+                                  "message": f"Guild {clan} join chalu", **prog})
             return
 
         if parsed.path == "/api/accounts":

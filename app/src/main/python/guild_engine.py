@@ -219,11 +219,11 @@ def _alive_count():
 # ═══════════════════════════════════════════════════════════════════════
 
 async def _join_guild(acc, match, guild_uid, tag, log):
-    """Guild join request bhejta hai (real API call).
+    """Guild join — asli schema: CSJoinClanReq{ uint64 clan_id = 1 }.
 
-    Reference behaviour: bots online hote hi online Guild UID me join request
-    bhejte hain; agar guild approval maangta hai to request leader ke paas
-    jaati hai aur leader accept kare tab membership milti hai.
+    Login ke baad wahi JWT use hota hai (dobara login nahi). 200 = application
+    register, phir profile se membership verify hoti hai; approval ke baad hi
+    "joined" banega.
     """
     uid = str(acc["uid"])
     st = _acc_stats(uid)
@@ -231,41 +231,58 @@ async def _join_guild(acc, match, guild_uid, tag, log):
     if gs == "joined":
         return True
     if gs == "requested" and (time.time() - float(st.get("guild_ts") or 0)) < 60:
-        # request already bheji hai — leader approval ka wait, spam nahi
         return True
     try:
-        code, body = await asyncio.to_thread(
-            protocol.request_join_clan,
-            match.get("jwt", ""), guild_uid,
-            match.get("account_id"), match.get("region") or acc.get("region") or "IND",
-            uid, None, None, None,
-        )
+        cid = int(str(guild_uid).strip())
+    except Exception:
+        log("ERROR", f"Guild UID numeric nahi ({guild_uid!r}) · sirf digits daalo")
+        return False
+    jwt = str(match.get("jwt") or "")
+    reg = match.get("region") or acc.get("region") or "IND"
+    if not jwt:
+        log("WARN", f"{tag} guild join skip · JWT nahi mila")
+        return False
+    try:
+        code, reason, _blen = await asyncio.to_thread(
+            protocol.request_join_clan, jwt, cid, reg, uid, None, None, None)
     except Exception as exc:
         with _lock():
             STATE["guild_failed"] += 1
             st["guild_state"] = "failed"
-        log("WARN", f"{tag} guild join fail · {str(exc)[:90]}")
+            st["guild_reason"] = f"request: {str(exc)[:60]}"
+        log("WARN", f"{tag} guild join error · {str(exc)[:80]}")
         return False
     with _lock():
         st["guild_ts"] = time.time()
         STATE["guild_requests"] += 1
-    if code == 200:
+        st["guild_code"] = code
+        st["guild_reason"] = reason
+
+    member = False
+    try:
+        member, why = await asyncio.to_thread(
+            protocol.clan_member_check, jwt, uid, cid, reg, None, None)
+        if member:
+            st["guild_reason"] = why
+    except Exception:
+        pass
+
+    if member:
         with _lock():
             st["guild_state"] = "joined"
-        log("INFO", f"{tag} Guild {guild_uid} joined · glory guild me count hogi")
+        log("INFO", f"{tag} Guild {cid} me JOINED · glory guild me count hogi")
         return True
-    if 400 <= code < 500:
-        # guild approval maangta hai → request leader ke paas pending hai
+    if code == 200:
         with _lock():
             st["guild_state"] = "requested"
-        log("INFO", f"{tag} Guild {guild_uid} join request bheja (HTTP {code}) · "
-                    f"leader approval pending · bot match khelega, accept hote hi "
-                    f"glory guild me jayegi")
+        log("INFO", f"{tag} Guild {cid} join application bheji · "
+                    f"leader approve karega tab member banega")
         return True
     with _lock():
-        STATE["guild_failed"] += 1
         st["guild_state"] = "failed"
-    log("WARN", f"{tag} guild join fail (HTTP {code}) · {str(body)[:70]}")
+        STATE["guild_failed"] += 1
+    log("WARN", f"{tag} guild join fail (HTTP {code}"
+                f"{' · ' + reason if reason else ''})")
     return False
 
 

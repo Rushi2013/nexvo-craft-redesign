@@ -53,6 +53,10 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     private var guildDone: TextView? = null
     private var guildGroupsMini: TextView? = null
     private var guildStartRow: LinearLayout? = null
+    private var guildJoinTxt: TextView? = null
+    private var guildRankedBtn: PillButton? = null
+    private var guildClassicBtn: PillButton? = null
+    private var guildAllJoined = false
     private val modePills = ArrayList<TextView>()
     private var joinPill: TextView? = null
     private var boostPill: TextView? = null
@@ -538,6 +542,29 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             toggles.addView(boost, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             card.addView(toggles)
             updateOptionPills()
+
+            /* ---- guild join: bots ko guild me daalo ---- */
+            card.addView(UI.gap(c, 12f))
+            val joinRow = UI.row(c)
+            val joinBtn = PillButton(c, p)
+            joinBtn.style("green")
+            joinBtn.setLabel("Guild Join")
+            joinBtn.setGlyph(GlyphView.G.PLAY)
+            joinBtn.setOnClickListener { joinGuild(false) }
+            val verifyBtn = PillButton(c, p)
+            verifyBtn.style("ghost")
+            verifyBtn.setLabel("Verify Join")
+            verifyBtn.setGlyph(GlyphView.G.GEAR)
+            verifyBtn.setOnClickListener { joinGuild(true) }
+            val jlp1 = LinearLayout.LayoutParams(0, c.dp(46f), 1f)
+            jlp1.rightMargin = c.dp(8f)
+            joinRow.addView(joinBtn, jlp1)
+            joinRow.addView(verifyBtn, LinearLayout.LayoutParams(0, c.dp(46f), 1f))
+            card.addView(joinRow)
+            card.addView(UI.gap(c, 6f))
+            val jt = UI.text(c, "Guild join 0/0 · pehle generate karo", 10f, p.dim)
+            card.addView(jt)
+            guildJoinTxt = jt
         }
 
         card.addView(UI.gap(c, 14f))
@@ -548,11 +575,13 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             ranked.setLabel("BR Ranked")
             ranked.setGlyph(GlyphView.G.PLAY)
             ranked.setOnClickListener { startGuild("BR_RANK") }
+            guildRankedBtn = ranked
             val classic = PillButton(c, p)
             classic.style("ghost")
             classic.setLabel("BR Classic")
             classic.setGlyph(GlyphView.G.PLAY)
             classic.setOnClickListener { startGuild("BR_CLASSIC") }
+            guildClassicBtn = classic
             val lp1 = LinearLayout.LayoutParams(0, c.dp(50f), 1f)
             lp1.rightMargin = c.dp(8f)
             starts.addView(ranked, lp1)
@@ -846,9 +875,43 @@ class HomeScreen(a: MainActivity) : Screen(a) {
 
     /** BR Ranked / BR Classic button — mode ke saath guild run start. */
     private fun startGuild(mode: String) {
+        if (!guildAllJoined) {
+            a.toast("Pehle bots guild me join karwao — 'Guild Join' dabao, " +
+                "phir leader approval ke baad 'Verify Join'", false)
+            return
+        }
         Prefs.guildMode = mode
         updateModePills()
         runGuild(mode)
+    }
+
+    /** Guild Join / Verify Join — bots ko asli guild me daalta hai. */
+    private fun joinGuild(verifyOnly: Boolean) {
+        val uid = (mapInput?.text?.toString() ?: "").trim()
+            .ifBlank { Prefs.guildUid }
+        if (uid.isEmpty()) {
+            a.toast("Pehle Guild UID daalo", false)
+            mapInput?.requestFocus()
+            return
+        }
+        Prefs.guildUid = uid
+        val path = if (verifyOnly) "/api/guild/verify" else "/api/guild/join"
+        val body = JSONObject()
+        try {
+            body.put("guild_uid", uid)
+        } catch (e: Exception) {
+        }
+        a.toast(if (verifyOnly) "Guild membership verify ho rahi hai…" else "Bots guild me join ho rahe hain…")
+        Api.post(path, body) { code, o ->
+            if (o == null || code / 100 != 2) {
+                a.toast(o?.let { Api.str(it, "message", "Join fail") } ?: "Join fail", false)
+                return@post
+            }
+            val joined = o.optInt("joined", 0)
+            val total = o.optInt("total", 0)
+            a.toast(Api.str(o, "message", "Guild join chalu") + " · " + joined + "/" + total)
+            a.dispatchStatus()
+        }
     }
 
     /** Guild Glory start/stop — groups of 4, guild UID bhejta hai. */
@@ -1025,6 +1088,30 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         val gd = o.optString("guild_uid", "").ifBlank { Prefs.guildUid }
         guildStartRow?.visibility = if (running) View.GONE else View.VISIBLE
         runBtn?.visibility = if (running) View.VISIBLE else View.GONE
+
+        /* ---- guild join progress + Start gate ---- */
+        val gj = g?.optJSONObject("guild_join")
+        val jTotal = gj?.optInt("total", 0) ?: 0
+        val jJoined = gj?.optInt("joined", 0) ?: 0
+        val jPending = gj?.optInt("pending", 0) ?: 0
+        val jFail = gj?.optInt("failed", 0) ?: 0
+        guildAllJoined = (gj?.optBoolean("all_joined", false) == true) && jTotal > 0
+        guildJoinTxt?.text = if (jTotal == 0)
+            "Guild join 0/0 · pehle bots generate karo"
+        else if (guildAllJoined)
+            "✅ All " + jJoined + "/" + jTotal + " bots guild me joined · Start unlocked"
+        else
+            "Guild join " + jJoined + "/" + jTotal +
+                (if (jPending > 0) " · " + jPending + " approval pending" else "") +
+                (if (jFail > 0) " · " + jFail + " fail" else "") +
+                " · Start locked"
+        guildJoinTxt?.setTextColor(
+            if (guildAllJoined) p.green else if (jTotal > 0) p.accent1 else p.dim
+        )
+        for (btn in listOf(guildRankedBtn, guildClassicBtn)) {
+            val b = btn ?: continue
+            b.alpha = if (guildAllJoined || running) 1f else 0.45f
+        }
         guildInfo?.text = "Guild " + (if (gd.isBlank()) "-" else gd) +
             " · " + (g?.optString("mode_label", "").orEmpty().ifBlank {
                 if (Prefs.guildMode == "BR_CLASSIC") "BR Classic" else "BR Ranked"
