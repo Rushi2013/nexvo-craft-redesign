@@ -390,6 +390,7 @@ public class MainActivity extends Activity {
                 return TG_TOKEN_ENC;
             }
         } catch (Throwable unused2) {
+            return TG_TOKEN_ENC;
         }
     }
 
@@ -481,7 +482,9 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (Throwable unused2) {
+            return 0L;
         }
+        return 0L;
     }
 
     private String fetchRemoteConfigOnce() {
@@ -584,6 +587,7 @@ public class MainActivity extends Activity {
             String str = Build.TAGS;
             return str != null && str.contains("test-keys");
         } catch (Throwable unused) {
+            return false;
         }
     }
 
@@ -793,7 +797,6 @@ public class MainActivity extends Activity {
         } catch (Throwable unused4) {
             return TG_TOKEN_ENC;
         }
-        return TG_TOKEN_ENC;
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -1148,6 +1151,7 @@ public class MainActivity extends Activity {
             return false;
         } catch (Throwable th) {
             Log.e(TAG, "sig check error", th);
+            return false;
         }
     }
 
@@ -1172,6 +1176,7 @@ public class MainActivity extends Activity {
             return false;
         } catch (Throwable th) {
             Log.e(TAG, "sig legacy check error", th);
+            return false;
         }
     }
 
