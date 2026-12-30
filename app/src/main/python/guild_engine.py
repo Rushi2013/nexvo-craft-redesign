@@ -156,19 +156,10 @@ def glory_for_match(honour, in_match_seconds, boost=True):
 
 # FF match UDP command ids → readable in-match event names (jo packets
 # hamare engine me actually aate hain).
+# Sirf wahi cmd ids naam se likhte hain jo hamare engine me verify hue hain;
+# baaki real opcodes "server event" ke roop me log hote hain (galat naam nahi).
 EVENT_NAMES = {
     2: "keep-alive ack",
-    4: "position broadcast",
-    5: "player move update",
-    6: "shoot / hit event",
-    7: "item pickup",
-    8: "zone shrink update",
-    9: "teammate state",
-    10: "kill feed",
-    11: "revive / knockdown",
-    12: "match end",
-    91: "lobby state sync",
-    156: "match init",
     176: "player sync / join confirm",
 }
 
@@ -467,7 +458,8 @@ async def _run_account(*, acc, group_no, total, raw_match_start, lifetime,
 async def run_guild(accounts, *, guild_uid="", squad_size=SQUAD_SIZE,
                     max_squads=MAX_SQUADS, lifetime=320.0, rejoin_delay=3.0,
                     max_matches=5000, stop=None, log=None,
-                    mode="BR_RANK", auto_join=True, glory_boost=True):
+                    mode="BR_RANK", auto_join=True, glory_boost=True,
+                    classic_map=""):
     stop = stop or asyncio.Event()
     log = log or (lambda lvl, msg: print(logfmt.fmt(lvl, msg), flush=True))
     mode = mode if mode in MODES else "BR_RANK"
@@ -511,7 +503,25 @@ async def run_guild(accounts, *, guild_uid="", squad_size=SQUAD_SIZE,
     if len(squads) > MAX_SQUADS:
         log("INFO", f"Capped launch to maximum {MAX_SQUADS} active squads")
 
-    raw_match_start = bulk_app.phase1_build_match_start("")
+    # Mode → match-start input.
+    #   BR Ranked  : ranked map (fixed Bermuda Q07D64 = default captured template)
+    #   BR Classic : user ka BR map code (classic me map choice free hota hai)
+    _map_arg = ""
+    if mode == "BR_CLASSIC":
+        _map_arg = str(classic_map or "").strip()
+        try:
+            _mid, _iscraft = protocol.parse_map_code(_map_arg) if _map_arg else (None, False)
+            if _mid and not _iscraft and len(_mid) == 6:
+                _map_arg = _mid
+            else:
+                _map_arg = ""
+        except Exception:
+            _map_arg = ""
+        log("INFO", f"BR Classic · map {_map_arg or 'Q07D64 (default Bermuda)'}"
+                    f" · classic me map choice free hota hai")
+    else:
+        log("INFO", "BR Ranked · ranked map Q07D64 · Honor risk mode")
+    raw_match_start = bulk_app.phase1_build_match_start(_map_arg)
     sem = asyncio.Semaphore(max(1, STATE["max_squads"]))
     tasks = []
     for group_no, squad in enumerate(squads, 1):

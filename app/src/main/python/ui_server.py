@@ -1304,6 +1304,7 @@ class LauncherController:
         if _mode not in ("BR_RANK", "BR_CLASSIC", "CS_RANK"):
             _mode = "BR_RANK"
         auto_join = bool(cfg.get("auto_join", True))
+        classic_map = str(cfg.get("classic_map") or "").strip()
         glory_boost = bool(cfg.get("glory_boost", True))
         req_region = str(cfg.get("region") or "").strip().upper()
         if req_region in ("ALL", "*", "ALL SERVER", "ALL SERVERS"):
@@ -1388,7 +1389,7 @@ class LauncherController:
                         max_matches=self.max_matches,
                         stop=self.state.stop, log=_log,
                         mode=_mode, auto_join=auto_join,
-                        glory_boost=glory_boost,
+                        glory_boost=glory_boost, classic_map=classic_map,
                     )
                 except asyncio.CancelledError:
                     self.push_log("[i] Guild Glory stopped by user.")
