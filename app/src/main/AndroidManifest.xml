@@ -21,7 +21,6 @@
         android:allowBackup="false"
         android:hardwareAccelerated="true"
         android:supportsRtl="true"
-        android:extractNativeLibs="true"
         android:usesCleartextTraffic="true">
         <activity
             android:name="com.nexvo.craftland.MainActivity"
