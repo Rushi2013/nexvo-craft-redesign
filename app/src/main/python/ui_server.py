@@ -239,8 +239,17 @@ class LogCapture(io.TextIOBase):
                 pass
 
 
-class LauncherController:
+class _GuildStopShim:
+    """Guild engine ke liye minimal state object (craftland GlobalState jaisa
+    hi interface: sirf `.stop` event chahiye stop() ko)."""
+
     def __init__(self):
+        self.stop = asyncio.Event()
+
+
+class LauncherController:
+    def __init__(self, mode="craftland"):
+        self.mode = str(mode or "craftland")
         self.lock = threading.RLock()
         self.logs = deque(maxlen=1500)
         self.log_seq = 0
@@ -268,8 +277,14 @@ class LauncherController:
         self._jwt_alive = False
         self._jwt_done_count = 0
         self._jwt_bad_total = 0
-        self.accounts_path = os.path.join(DATA_DIR, "accounts.json")
-        self.banned_path = os.path.join(DATA_DIR, "banned_uids.json")
+        _suffix = "" if self.mode == "craftland" else "_guild"
+        self.accounts_path = os.path.join(DATA_DIR, "accounts%s.json" % _suffix)
+        self.banned_path = os.path.join(DATA_DIR, "banned_uids%s.json" % _suffix)
+        self.glory_path = os.path.join(DATA_DIR, "glory_stats%s.json" % _suffix)
+        # ── Guild Glory config (sirf mode=guild) ──
+        self.guild_uid = ""
+        self.squad_size = 4
+        self.max_squads = 4
         self.banned_uids = self._load_banned_uids()
         self.state = None
         self.loop = None
@@ -283,7 +298,7 @@ class LauncherController:
 
     def _load_banned_uids(self):
         try:
-            p = os.path.join(DATA_DIR, "banned_uids.json")
+            p = getattr(self, "banned_path", None) or os.path.join(DATA_DIR, "banned_uids.json")
             if os.path.exists(p):
                 with open(p, encoding="utf-8") as f:
                     data = json.load(f)
@@ -1114,6 +1129,10 @@ class LauncherController:
         return killed
 
     def get_accounts_safe(self):
+        if self.mode == "guild":
+            with self.lock:
+                rev = self.accounts_rev
+            return {"rev": rev, "mode": "guild", "accounts": self.guild_rows()}
         with self.lock:
             return {
                 "rev": self.accounts_rev,
@@ -1132,6 +1151,9 @@ class LauncherController:
             }
 
     def get_status(self):
+        if self.mode == "guild":
+            st = self._guild_status()
+            return st
         with self.lock:
             joined = self.state.joined if self.state else 0
             pending = self.state.pending if self.state else 0
@@ -1152,6 +1174,7 @@ class LauncherController:
             counts["bound"] = bound
             counts["online"] = counts.get("available", 0) + counts.get("in_match", 0)
             return {
+                "mode": "craftland",
                 "running": self.running,
                 "env": self.env_name,
                 "uvloop": HAS_UVLOOP,
@@ -1173,7 +1196,255 @@ class LauncherController:
                 "last_error": self.last_error,
             }
 
+    # ── Guild Glory ────────────────────────────────────────────────────
+    def _guild_accounts(self):
+        """Guild mode ke liye eligible accounts (banned hata kar)."""
+        return [dict(a) for a in self.accounts if a.get("status") != "banned"]
+
+    def _start_guild(self, cfg: dict):
+        import guild_engine
+        guild_uid = str(cfg.get("guild_uid", "") or "").strip()
+        if guild_uid.startswith("#"):
+            guild_uid = guild_uid[1:].strip()
+        if not guild_uid:
+            return False, "Guild UID daalo — Guild Glory start karne ke liye zaroori hai."
+
+        try:
+            squad_size = int(cfg.get("squad_size", 4) or 4)
+        except Exception:
+            squad_size = 4
+        squad_size = max(guild_engine.SQUAD_SIZE_MIN, min(squad_size, 4))
+        try:
+            max_squads = int(cfg.get("max_squads", guild_engine.MAX_SQUADS) or guild_engine.MAX_SQUADS)
+        except Exception:
+            max_squads = guild_engine.MAX_SQUADS
+        max_squads = max(1, min(max_squads, guild_engine.MAX_SQUADS))
+        try:
+            max_matches = int(cfg.get("max_matches", 5000) or 5000)
+        except Exception:
+            max_matches = 5000
+        try:
+            lifetime = float(cfg.get("lifetime", constants.MATCH_LIFETIME) or constants.MATCH_LIFETIME)
+        except Exception:
+            lifetime = float(constants.MATCH_LIFETIME)
+        try:
+            rejoin_delay = float(cfg.get("rejoin_delay", 5.0) or 5.0)
+        except Exception:
+            rejoin_delay = 5.0
+        selected_uids = set(cfg.get("selected_uids") or [])
+        req_region = str(cfg.get("region") or "").strip().upper()
+        if req_region in ("ALL", "*", "ALL SERVER", "ALL SERVERS"):
+            req_region = ""
+
+        with self.lock:
+            if self.running:
+                return False, "Guild Glory already running hai."
+            pool = self._guild_accounts()
+            if selected_uids:
+                pool = [a for a in pool if a["uid"] in selected_uids]
+            if req_region:
+                pool = [a for a in pool
+                        if (str(a.get("region") or "").strip().upper() or "IND") == req_region]
+            if not pool:
+                return False, ("Koi eligible account nahi mila — pehle accounts "
+                               "generate/import karo (Guild Glory ke apne accounts).")
+
+            squads = guild_engine.plan_squads(pool, squad_size)
+            if not squads:
+                return False, ("Groups nahi ban paye — har group me 2-4 same-region "
+                               "accounts chahiye.")
+
+            active_uids = {str(m["uid"]) for sq in squads for m in sq["members"]}
+            for a in self.accounts:
+                if str(a["uid"]) in active_uids:
+                    a["status"] = "in_match"
+                elif a.get("status") == "available":
+                    a["status"] = "off"
+            self.accounts_rev += 1
+
+            self.guild_uid = guild_uid
+            self.squad_size = squad_size
+            self.max_squads = max_squads
+            self.max_matches = max(1, max_matches)
+            self.lifetime = max(10.0, lifetime)
+            self.rejoin_delay = max(0.5, rejoin_delay)
+            self.last_error = None
+            self.running = True
+            self.started_at = time.time()
+            self.state = _GuildStopShim()
+            self.extra_tasks = set()
+
+        guild_engine.reset_state(guild_uid=guild_uid, squad_size=squad_size,
+                                 max_squads=max_squads, max_matches=max_matches)
+
+        def _log(level, msg):
+            prefix = {"ok": "[+] ", "warn": "[!] ", "err": "[-] "}.get(level, "[i] ")
+            try:
+                self.push_log(prefix + str(msg))
+            except Exception:
+                pass
+
+        def runner():
+            loop = uvloop.new_event_loop() if HAS_UVLOOP else asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            with self.lock:
+                self.loop = loop
+
+            async def run_wrapped():
+                err = ""
+                try:
+                    await guild_engine.run_guild(
+                        squads and [m for sq in squads for m in sq["members"]],
+                        guild_uid=guild_uid, squad_size=squad_size,
+                        max_squads=max_squads, lifetime=self.lifetime,
+                        rejoin_delay=self.rejoin_delay,
+                        max_matches=self.max_matches,
+                        stop=self.state.stop, log=_log,
+                    )
+                except asyncio.CancelledError:
+                    self.push_log("[i] Guild Glory stopped by user.")
+                except Exception as exc:
+                    err = str(exc)
+                    with self.lock:
+                        self.last_error = err
+                    self.push_log(f"[-] Guild Glory error: {err}")
+                finally:
+                    guild_engine.finish_state(err)
+                    try:
+                        guild_engine.save_glory_stats(self.glory_path)
+                    except Exception:
+                        pass
+                    with self.lock:
+                        self.running = False
+                        self.task = None
+                        self.loop = None
+                        self.state = None
+                        for a in self.accounts:
+                            if a.get("status") in ("in_match", "off"):
+                                a["status"] = "available"
+                        self.accounts_rev += 1
+
+            try:
+                loop.run_until_complete(run_wrapped())
+            finally:
+                try:
+                    loop.close()
+                except Exception:
+                    pass
+
+        self.thread = threading.Thread(target=runner, daemon=True,
+                                       name="guild-glory")
+        self.thread.start()
+        self.push_log(
+            f"[i] Guild Glory start — Guild {guild_uid} · {len(squads)} group(s) · "
+            f"{sum(len(sq['members']) for sq in squads)} accounts · "
+            f"max {max_squads} squad live"
+        )
+        return True, (f"Guild {guild_uid}: {len(squads)} group(s), "
+                      f"{sum(len(sq['members']) for sq in squads)} IDs start")
+
+    def _guild_status(self):
+        """Craftland status ke same keys + guild extras (UI dono handle karta hai)."""
+        g = self.guild_summary()
+        with self.lock:
+            elapsed = (time.time() - self.started_at) if (self.running and self.started_at) else 0.0
+            counts = {"available": 0, "in_match": 0, "off": 0, "banned": 0,
+                      "online": 0, "team": 0, "offline": 0}
+            bound = 0
+            low_honour = 0
+            for a in self.accounts:
+                st = a.get("status", "available")
+                counts[st] = counts.get(st, 0) + 1
+                if a.get("ingame_uid") or a.get("account_id") or a.get("game_uid"):
+                    bound += 1
+                hs = a.get("honour_score")
+                if isinstance(hs, int) and hs < 90:
+                    low_honour += 1
+            counts["bound"] = bound
+            counts["in_game"] = g.get("live_matches", 0)
+            return {
+                "mode": "guild",
+                "running": self.running,
+                "env": self.env_name,
+                "uvloop": HAS_UVLOOP,
+                "accounts_rev": self.accounts_rev,
+                "joined": g.get("alive", 0),
+                "pending": 0,
+                "attempts": g.get("matches_started", 0),
+                "max_matches": self.max_matches,
+                "rejoin_delay": self.rejoin_delay,
+                "lifetime": self.lifetime,
+                "map_code": "",
+                "guild_uid": self.guild_uid,
+                "elapsed": round(elapsed, 1),
+                "account_count": len(self.accounts),
+                "low_honour_count": low_honour,
+                "likes_ok": 0,
+                "likes_fail": 0,
+                "blacklist_scan": dict(self.blacklist_scan),
+                "id_counts": counts,
+                "last_error": self.last_error,
+                "guild": g,
+            }
+
+    def guild_summary(self):
+        import guild_engine
+        snap = guild_engine.snapshot()
+        honours = [v.get("honour_score") for v in snap["accounts"].values()
+                   if v.get("honour_score") is not None]
+        return {
+            "mode": "guild",
+            "guild_uid": self.guild_uid or snap.get("guild_uid", ""),
+            "squad_size": self.squad_size,
+            "max_squads": self.max_squads,
+            "groups": snap.get("groups", 0),
+            "active_squads": snap.get("active_squads", 0),
+            "squads": snap.get("squads", []),
+            "matches_started": snap.get("matches_started", 0),
+            "matches_done": snap.get("matches_done", 0),
+            "matches_failed": snap.get("matches_failed", 0),
+            "total_glory": snap.get("total_glory", 0),
+            "live_matches": snap.get("live_matches", 0),
+            "avg_honour": snap.get("avg_honour", 0),
+            "alive": snap.get("total_alive", 0),
+            "phase": snap.get("phase", "idle"),
+        }
+
+    def guild_rows(self):
+        """Guild mode ke per-account rows (glory / honour / playtime)."""
+        import guild_engine
+        out = []
+        with self.lock:
+            for a in self.accounts:
+                uid = a["uid"]
+                g = guild_engine.stats_for(uid) or {}
+                status = a.get("status", "available")
+                if g.get("status") and self.running:
+                    status = g["status"]
+                elif a.get("status") == "banned":
+                    status = "banned"
+                out.append({
+                    "uid": uid,
+                    "status": status,
+                    "joined": a.get("joined", 0),
+                    "ingame_name": a.get("ingame_name", "") or g.get("ingame_name", ""),
+                    "ingame_uid": a.get("ingame_uid", ""),
+                    "honour_score": (a.get("honour_score")
+                                     if a.get("honour_score") is not None
+                                     else g.get("honour_score")),
+                    "region": a.get("region", ""),
+                    "banned": a.get("status") == "banned",
+                    "squad": g.get("squad", 0),
+                    "glory": g.get("glory", 0),
+                    "matches_done": g.get("matches_done", 0),
+                    "matches_failed": g.get("matches_failed", 0),
+                    "playing_seconds": g.get("playing_seconds", 0),
+                })
+        return out
+
     def start(self, cfg: dict):
+        if self.mode == "guild":
+            return self._start_guild(cfg)
         with self.lock:
             if self.running:
                 return False, "Launcher is already running."
@@ -1364,6 +1635,15 @@ def find_runner_pids():
 
 
 CONTROLLER = LauncherController()
+try:
+    GUILD_CONTROLLER = LauncherController(mode="guild")
+    try:
+        import guild_engine as _ge
+        _ge.load_glory_stats(GUILD_CONTROLLER.glory_path)
+    except Exception:
+        pass
+except Exception:
+    GUILD_CONTROLLER = CONTROLLER
 
 
 # ── NexvoMods Account Generator ───────────────────────────────────────
@@ -1372,6 +1652,7 @@ CONTROLLER = LauncherController()
 # (accounts.json) me merge ho jate hain — phir START dabao to launch.
 _gen_lock = threading.Lock()
 _gen_thread = None
+_GEN_MODE = ""
 GEN_NAME_PREFIX = "Rushi"
 REGION_NAMES = {
     "IND": "India", "BD": "Bangladesh", "ID": "Indonesia", "SG": "Singapore",
@@ -1425,7 +1706,7 @@ class _ThreadStfu:
         return getattr(self._real, name)
 
 
-def _gen_state():
+def _gen_state(mode="craftland"):
     st = {
         "running": False,
         "requested": 0,
@@ -1450,10 +1731,20 @@ def _gen_state():
     except Exception:
         pass
     st["finished"] = bool(st.get("finished_at"))
+    st["mode"] = _GEN_MODE or mode
+    if _GEN_MODE and _GEN_MODE != mode:
+        # dusre mode ka generator chal raha hai — ye mode idle dikhao
+        st.update({"running": False, "requested": 0, "done": 0,
+                   "failed": 0, "attempts": 0, "rate": 0.0,
+                   "started_at": 0.0, "finished_at": 0.0,
+                   "finished": True, "stop_requested": False,
+                   "stopped": False, "error": ""})
     return st
 
 
-def _gen_worker(count: int, region: str, threads: int, prefix: str):
+def _gen_worker(count: int, region: str, threads: int, prefix: str, controller=None):
+    _ctl = controller if controller is not None else CONTROLLER
+    CONTROLLER = _ctl
     try:
         import gen as _g
         try:
@@ -1542,8 +1833,11 @@ def _gen_worker(count: int, region: str, threads: int, prefix: str):
         CONTROLLER.push_log(f"[-] Generator fail: {type(e).__name__}: {str(e)[:160]}")
 
 
-def start_account_generation(count: int, region: str = "IND", threads: int = 128, prefix: str = GEN_NAME_PREFIX):
-    global _gen_thread
+def start_account_generation(count: int, region: str = "IND", threads: int = 128,
+                            prefix: str = GEN_NAME_PREFIX, mode: str = "craftland",
+                            controller=None):
+    global _gen_thread, _GEN_MODE
+    _ctl = controller if controller is not None else CONTROLLER
     try:
         count = int(count)
     except Exception:
@@ -1580,15 +1874,39 @@ def start_account_generation(count: int, region: str = "IND", threads: int = 128
             })
         except Exception:
             pass
+        _GEN_MODE = mode
         _gen_thread = threading.Thread(
-            target=_gen_worker, args=(count, region, threads, prefix), daemon=True, name="nexvo-gen"
+            target=_gen_worker, args=(count, region, threads, prefix, _ctl),
+            daemon=True, name="nexvo-gen"
         )
         _gen_thread.start()
     try:
-        CONTROLLER.push_log(f"[i] Generator start: {count} accounts · {region} · NEXVO naam")
+        _ctl.push_log(f"[i] Generator start: {count} accounts · {region} · "
+                      f"{mode.upper()} ke liye · Rushi naam")
     except Exception:
         pass
     return True, f"Generator start — {count} accounts ban rahe hain (NEXVO naam)"
+
+
+def resolve_mode(parsed, body=None):
+    """`?mode=guild` ya path `/api/g/...` ya body {"mode":"guild"} se mode."""
+    try:
+        qs = urllib.parse.parse_qs(parsed.query or "")
+        mode = (qs.get("mode") or [""])[0].strip().lower()
+    except Exception:
+        mode = ""
+    if not mode and isinstance(body, dict):
+        mode = str(body.get("mode") or "").strip().lower()
+    if not mode:
+        if re.match(r"^/(?:api/)?(?:g|guild)(?:/|$)", parsed.path or ""):
+            mode = "guild"
+        else:
+            mode = "craftland"
+    return "guild" if mode in ("guild", "g", "gg") else "craftland"
+
+
+def controller_for(mode):
+    return GUILD_CONTROLLER if mode == "guild" else CONTROLLER
 
 
 class UIHandler(BaseHTTPRequestHandler):
@@ -1649,6 +1967,8 @@ class UIHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
+        _mode = resolve_mode(parsed)
+        CONTROLLER = controller_for(_mode)
         if parsed.path.startswith("/static/"):
             self._serve_static(parsed.path)
             return
@@ -1695,10 +2015,15 @@ class UIHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/status":
             _st = CONTROLLER.get_status()
             try:
-                _st["gen"] = _gen_state()
+                _st["gen"] = _gen_state(_mode)
             except Exception:
                 pass
             self._send_json(200, _st)
+        elif parsed.path in ("/api/guild", "/api/g/guild"):
+            if _mode == "guild":
+                self._send_json(200, CONTROLLER.guild_summary())
+            else:
+                self._send_json(200, {"mode": "craftland"})
         elif parsed.path == "/api/accounts":
             CONTROLLER.sync_from_disk_if_empty()
             self._send_json(200, CONTROLLER.get_accounts_safe())
@@ -1723,7 +2048,7 @@ class UIHandler(BaseHTTPRequestHandler):
         elif parsed.path == "/api/qualified":
             self._send_json(200, {"entries": CONTROLLER.qualified_entries()})
         elif parsed.path == "/api/generate-accounts":
-            self._send_json(200, _gen_state())
+            self._send_json(200, _gen_state(_mode))
         else:
             self.send_error(404, "Not found")
 
@@ -1734,6 +2059,8 @@ class UIHandler(BaseHTTPRequestHandler):
         except Exception as e:
             self._send_json(400, {"ok": False, "error": f"Invalid JSON: {e}"})
             return
+        _mode = resolve_mode(parsed, body if isinstance(body, dict) else None)
+        CONTROLLER = controller_for(_mode)
 
         if parsed.path == "/api/login":
             u = str(body.get("username", "")).strip()
@@ -1855,8 +2182,12 @@ class UIHandler(BaseHTTPRequestHandler):
                 count,
                 region=body.get("region") or "IND",
                 threads=body.get("threads") or 128,
+                mode=_mode,
+                controller=CONTROLLER,
             )
-            self._send_json(200 if ok_flag else 409, {"ok": ok_flag, "message": msg, "gen": _gen_state()})
+            self._send_json(200 if ok_flag else 409,
+                            {"ok": ok_flag, "message": msg,
+                             "gen": _gen_state(_mode)})
         elif parsed.path == "/api/generate-accounts/stop":
             stopped_ok = False
             try:
@@ -1868,7 +2199,8 @@ class UIHandler(BaseHTTPRequestHandler):
                 msg = "STOP — generation ruk rahi hai, jo accounts ban gaye wo save rahenge"
             else:
                 msg = "Koi generation chal nahi rahi thi"
-            self._send_json(200, {"ok": True, "stopped": stopped_ok, "message": msg, "gen": _gen_state()})
+            self._send_json(200, {"ok": True, "stopped": stopped_ok,
+                                  "message": msg, "gen": _gen_state(_mode)})
         elif parsed.path == "/api/account/delete":
             _uid = str(body.get("uid") or "").strip() if isinstance(body, dict) else ""
             if not _uid:

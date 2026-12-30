@@ -26,6 +26,14 @@ object Api {
 
     fun base(): String = "http://127.0.0.1:" + Engine.port
 
+    /** Active section — har request ke saath mode= bhejta hai. */
+    fun modeParam(): String = "mode=" + (if (Prefs.isGuild()) "guild" else "craftland")
+
+    private fun withMode(path: String): String {
+        val sep = if (path.contains("?")) "&" else "?"
+        return path + sep + modeParam()
+    }
+
     private fun call(method: String, path: String, body: String?): Pair<Int, JSONObject?> {
         var conn: HttpURLConnection? = null
         try {
@@ -62,7 +70,16 @@ object Api {
         }
     }
 
+    /** Mode-aware request (active section ka data). */
     fun request(
+        method: String,
+        path: String,
+        body: JSONObject?,
+        cb: (Int, JSONObject?) -> Unit
+    ) = raw(method, withMode(path), body, cb)
+
+    /** Bina mode ke request — dono sections ki info (floating window) ke liye. */
+    fun raw(
         method: String,
         path: String,
         body: JSONObject?,
@@ -76,8 +93,13 @@ object Api {
 
     fun get(path: String, cb: (Int, JSONObject?) -> Unit) = request("GET", path, null, cb)
 
+    fun getRaw(path: String, cb: (Int, JSONObject?) -> Unit) = raw("GET", path, null, cb)
+
     fun post(path: String, body: JSONObject, cb: (Int, JSONObject?) -> Unit) =
         request("POST", path, body, cb)
+
+    fun postRaw(path: String, body: JSONObject, cb: (Int, JSONObject?) -> Unit) =
+        raw("POST", path, body, cb)
 
     fun login(cb: (Boolean) -> Unit) {
         val body = JSONObject()

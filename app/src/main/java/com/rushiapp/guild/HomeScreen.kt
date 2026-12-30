@@ -45,6 +45,13 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     private var uptime: TextView? = null
     private var created: TextView? = null
 
+    private val guild = Prefs.isGuild()
+    private var statGlory: TextView? = null
+    private var statGroups: TextView? = null
+    private var guildInfo: TextView? = null
+    private var guildStarted: TextView? = null
+    private var guildDone: TextView? = null
+
     private var wasRunning = false
     private var wasGen = false
     private var genHideAt = 0L
@@ -59,7 +66,9 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         scroll.addView(body)
 
         body.addView(header())
-        body.addView(UI.gap(c, 14f))
+        body.addView(UI.gap(c, 12f))
+        body.addView(sectionSwitch())
+        body.addView(UI.gap(c, 12f))
         body.addView(statsRow())
         body.addView(UI.gap(c, 4f))
         body.addView(generateCard())
@@ -88,7 +97,11 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         head.addView(mark, mkLp)
         val col = UI.column(c)
         col.addView(UI.text(c, "RUSHI MODS", 20f, p.text, true))
-        val sub = UI.text(c, "CRAFTLAND · FREE FIRE BOT CONTROL", 9.5f, p.muted, true)
+        val sub = UI.text(
+            c,
+            if (guild) "GUILD GLORY · FREE FIRE BOT CONTROL" else "CRAFTLAND · FREE FIRE BOT CONTROL",
+            9.5f, p.muted, true
+        )
         sub.letterSpacing = 0.1f
         col.addView(sub)
         head.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -98,6 +111,49 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         head.addView(iconBtn(GlyphView.G.PALETTE) { a.cycleTheme() })
         head.addView(iconBtn(GlyphView.G.BELL) { showLicense() })
         return head
+    }
+
+    /** Header ka "Select Section" — Craftland / Guild Glory. */
+    private fun sectionSwitch(): View {
+        val c = a
+        val card = LinearLayout(c)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = UI.rounded(c, p.card, 16f, p.stroke, 1f)
+        card.setPadding(c.dp(10f), c.dp(10f), c.dp(10f), c.dp(10f))
+
+        val lbl = UI.text(c, "SELECT SECTION", 9.5f, p.muted, true)
+        lbl.letterSpacing = 0.12f
+        card.addView(lbl)
+        card.addView(UI.gap(c, 8f))
+
+        val row = UI.row(c)
+        val modes = listOf("craftland" to "Craftland", "guild" to "Guild Glory")
+        for ((i, m) in modes.withIndex()) {
+            val on = (m.first == "guild") == guild
+            val box = LinearLayout(c)
+            box.orientation = LinearLayout.HORIZONTAL
+            box.gravity = Gravity.CENTER
+            box.background = if (on) UI.grad(c, p.accent1, p.accent2, 14f)
+            else UI.rounded(c, p.chip, 14f, p.stroke, 1f)
+            val g = GlyphView(c)
+            g.set(if (m.first == "guild") GlyphView.G.USERS else GlyphView.G.HOME,
+                if (on) p.onAccent else p.muted)
+            val gs = c.dp(15f)
+            g.layoutParams = LinearLayout.LayoutParams(gs, gs)
+            box.addView(g)
+            val t = UI.text(c, "  " + m.second, 12.5f, if (on) p.onAccent else p.text, true)
+            box.addView(t)
+            box.isClickable = true
+            box.setPadding(c.dp(10f), c.dp(11f), c.dp(10f), c.dp(11f))
+            box.setOnClickListener {
+                if (m.first != Prefs.section) a.switchSection(m.first)
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lp.rightMargin = if (i == 0) c.dp(8f) else 0
+            row.addView(box, lp)
+        }
+        card.addView(row)
+        return card
     }
 
     private fun iconBtn(g: GlyphView.G, onClick: () -> Unit): FrameLayout {
@@ -114,6 +170,22 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     private fun statsRow(): View {
         val c = a
         val row = UI.row(c)
+        if (guild) {
+            val glory = statCard("Total Guild Glory", GlyphView.G.BOLT, p.accent2)
+            val groups = statCard("Groups", GlyphView.G.USERS, p.accent1)
+            val online = statCard("Online", GlyphView.G.WIFI, p.green)
+            statGlory = glory.second
+            statGroups = groups.second
+            statOnline = online.second
+            val p1 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            p1.rightMargin = c.dp(8f)
+            row.addView(glory.first, p1)
+            val p2 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            p2.rightMargin = c.dp(8f)
+            row.addView(groups.first, p2)
+            row.addView(online.first, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            return row
+        }
         val total = statCard("Total", GlyphView.G.USERS, p.accent1)
         val online = statCard("Online", GlyphView.G.WIFI, p.green)
         val offline = statCard("Offline", GlyphView.G.WIFI, p.red)
@@ -153,28 +225,33 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         val head = UI.row(c)
         head.addView(UI.title(c, "Select Accounts", p),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        selPill = UI.pill(c, Prefs.genCount.toString() + " selected", p.accent1, UI.alpha(p.accent1, 0.16f))
+        selPill = UI.pill(
+            c,
+            (if (guild) Prefs.guildCount else Prefs.genCount).toString() + " selected",
+            p.accent1, UI.alpha(p.accent1, 0.16f)
+        )
         head.addView(selPill)
         card.addView(head)
         card.addView(UI.gap(c, 12f))
 
-        val counts = Fmt.presets
+        val counts = if (guild) Fmt.guildPresets else Fmt.presets
         var i = 0
         while (i < counts.size) {
             val row = UI.row(c)
             var j = 0
-            while (j < 3 && i + j < counts.size) {
+            val perRow = if (guild) 4 else 3
+            while (j < perRow && i + j < counts.size) {
                 val n = counts[i + j]
                 val chip = chipView(n.toString())
                 val lp = LinearLayout.LayoutParams(0, c.dp(46f), 1f)
-                lp.rightMargin = if (j < 2) c.dp(8f) else 0
+                lp.rightMargin = if (j < perRow - 1) c.dp(6f) else 0
                 row.addView(chip, lp)
                 chips.add(chip)
                 j++
             }
             card.addView(row)
-            if (i + 3 < counts.size) card.addView(UI.gap(c, 8f))
-            i += 3
+            if (i + perRow < counts.size) card.addView(UI.gap(c, 8f))
+            i += perRow
         }
 
         card.addView(UI.gap(c, 16f))
@@ -209,7 +286,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
 
         card.addView(UI.gap(c, 16f))
         val gen = PillButton(c, p)
-        gen.setLabel("Generate Accounts")
+        gen.setLabel(if (guild) "Generate Guild Accounts" else "Generate Accounts")
         gen.setGlyph(GlyphView.G.BOLT)
         gen.setOnClickListener { doGenerate() }
         card.addView(gen)
@@ -226,7 +303,8 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         t.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
         t.isClickable = true
         t.setOnClickListener {
-            Prefs.genCount = label.toIntOrNull() ?: 10
+            val n = label.toIntOrNull() ?: 10
+            if (guild) Prefs.guildCount = n else Prefs.genCount = n
             updateChips()
         }
         return t
@@ -234,13 +312,14 @@ class HomeScreen(a: MainActivity) : Screen(a) {
 
     private fun updateChips() {
         val c = a
+        val sel = if (guild) Prefs.guildCount else Prefs.genCount
         for (v in chips) {
-            val on = (v.text.toString().toIntOrNull() ?: 0) == Prefs.genCount
+            val on = (v.text.toString().toIntOrNull() ?: 0) == sel
             v.background = if (on) UI.grad(c, p.accent1, p.accent2, 13f)
             else UI.rounded(c, p.chip, 13f, p.stroke, 1f)
             v.setTextColor(if (on) p.onAccent else p.text)
         }
-        selPill?.text = Prefs.genCount.toString() + " selected"
+        selPill?.text = (if (guild) Prefs.guildCount else Prefs.genCount).toString() + " selected"
     }
 
     private fun updateRegions() {
@@ -309,15 +388,25 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         val c = a
         val card = UI.card(c, p)
 
-        card.addView(UI.title(c, "Match Runner", p))
-        card.addView(UI.text(c, "Free Fire map code daalo — bots usi match me join karenge", 11f, p.muted))
+        card.addView(UI.title(c, if (guild) "Guild Match Runner" else "Match Runner", p))
+        card.addView(UI.text(
+            c,
+            if (guild) "Guild UID daalo — 4-4 ke group (squad) ban kar bots matches khelenge"
+            else "Free Fire map code daalo — bots usi match me join karenge",
+            11f, p.muted
+        ))
         card.addView(UI.gap(c, 12f))
 
-        card.addView(UI.label(c, "Free Fire Map Code", p))
+        card.addView(UI.label(c, if (guild) "Guild UID" else "Free Fire Map Code", p))
         card.addView(UI.gap(c, 6f))
-        val input = UI.input(c, p, "Map code / #FREEFIRE…", Prefs.mapCode)
+        val input = UI.input(
+            c, p,
+            if (guild) "Guild UID (jaise 67482913)" else "Map code / #FREEFIRE…",
+            if (guild) Prefs.guildUid else Prefs.mapCode
+        )
         input.setOnFocusChangeListener { _, _ ->
-            Prefs.mapCode = input.text.toString().trim()
+            if (guild) Prefs.guildUid = input.text.toString().trim()
+            else Prefs.mapCode = input.text.toString().trim()
         }
         card.addView(input)
         mapInput = input
@@ -330,7 +419,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         clear.isClickable = true
         clear.setOnClickListener {
             input.setText("")
-            Prefs.mapCode = ""
+            if (guild) Prefs.guildUid = "" else Prefs.mapCode = ""
         }
         tools.addView(paste)
         tools.addView(UI.hgap(c, 8f))
@@ -340,6 +429,28 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         )
         tl.topMargin = c.dp(10f)
         card.addView(tools, tl)
+
+        if (guild) {
+            card.addView(UI.gap(c, 14f))
+            val gstats = UI.row(c)
+            val groups = miniCard("GROUPS", "0", GlyphView.G.USERS)
+            val started = miniCard("STARTED", "0", GlyphView.G.PLAY)
+            val done = miniCard("DONE", "0", GlyphView.G.REFRESH)
+            statGroups = groups.second
+            guildStarted = started.second
+            guildDone = done.second
+            val g1 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            g1.rightMargin = c.dp(8f)
+            gstats.addView(groups.first, g1)
+            val g2 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            g2.rightMargin = c.dp(8f)
+            gstats.addView(started.first, g2)
+            gstats.addView(done.first, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            card.addView(gstats)
+            card.addView(UI.gap(c, 8f))
+            guildInfo = UI.text(c, "4 per group · max 4 squads live", 10f, p.dim)
+            card.addView(guildInfo)
+        }
 
         card.addView(UI.gap(c, 14f))
         val run = PillButton(c, p)
@@ -530,7 +641,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
                 if (txt.isNotEmpty()) {
                     input.setText(txt)
                     Prefs.mapCode = txt
-                    a.toast("Map code paste ho gaya")
+                    a.toast(if (guild) "Guild UID paste ho gaya" else "Map code paste ho gaya")
                     return
                 }
             }
@@ -541,8 +652,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     }
 
     private fun doGenerate() {
-        val c = a
-        val count = Prefs.genCount
+        val count = if (guild) Prefs.guildCount else Prefs.genCount
         val region = if (Prefs.region == "ALL") "IND" else Prefs.region
         val body = JSONObject()
         try {
@@ -552,7 +662,10 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         } catch (e: Exception) { }
         genBtn?.isEnabled = false
         genBtn?.dim(true)
-        a.toast("Generate start: " + count + " accounts (" + Fmt.regionName(region) + ")")
+        a.toast(
+            (if (guild) "Guild accounts generate: " else "Generate start: ") + count +
+                " accounts (" + Fmt.regionName(region) + ")"
+        )
         Api.post("/api/generate-accounts", body) { code, o ->
             genBtn?.isEnabled = true
             genBtn?.dim(false)
@@ -564,6 +677,10 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     }
 
     private fun toggleRun() {
+        if (guild) {
+            toggleRunGuild()
+            return
+        }
         val input = mapInput
         val code = input?.text?.toString()?.trim() ?: ""
         val running = a.status?.optBoolean("running", false) ?: false
@@ -618,6 +735,69 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         }
     }
 
+    /** Guild Glory start/stop — squads of 4, guild UID bhejta hai. */
+    private fun toggleRunGuild() {
+        val running = a.status?.optBoolean("running", false) ?: false
+        if (running) {
+            Api.post("/api/stop", JSONObject()) { code, o ->
+                a.toast(if (o != null) Api.str(o, "message", "Stopped") else "Stop fail", code / 100 == 2)
+            }
+            return
+        }
+        val input = mapInput
+        val guildUid = (input?.text?.toString() ?: "").trim()
+        if (guildUid.isEmpty()) {
+            a.toast("Pehle Guild UID daalo", false)
+            input?.requestFocus()
+            return
+        }
+        Prefs.guildUid = guildUid
+
+        val region = Prefs.region
+        val want = Prefs.guildCount.coerceAtLeast(2)
+        val pool = ArrayList<String>()
+        for (i in 0 until a.accounts.length()) {
+            val o = a.accounts.optJSONObject(i) ?: continue
+            if (o.optString("status", "") == "banned") continue
+            if (region != "ALL" && Fmt.region(o) != region) continue
+            pool.add(o.optString("uid", ""))
+            if (pool.size >= want) break
+        }
+        if (pool.isEmpty()) {
+            a.toast("Is server (" + Fmt.regionName(region) + ") ka koi account nahi — pehle generate/import karo", false)
+            return
+        }
+        if (pool.size < 2) {
+            a.toast("Guild Glory ke liye kam se kam 2 accounts chahiye (group 4 ka hota hai)", false)
+            return
+        }
+        val uids = JSONArray()
+        for (u in pool) uids.put(u)
+
+        val body = JSONObject()
+        try {
+            body.put("guild_uid", guildUid)
+            body.put("squad_size", 4)
+            body.put("max_squads", Prefs.guildMaxSquads.coerceIn(1, 4))
+            body.put("max_matches", Math.max(1000, pool.size))
+            body.put("rejoin_delay", 5)
+            body.put("lifetime", 320)
+            body.put("selected_uids", uids)
+            body.put("region", if (region == "ALL") "" else region)
+        } catch (e: Exception) { }
+
+        runBtn?.isEnabled = false
+        runBtn?.dim(true)
+        Api.post("/api/start", body) { code, o ->
+            runBtn?.isEnabled = true
+            runBtn?.dim(false)
+            val msg = if (o != null) Api.str(o, "message", "") else ""
+            val ok = code / 100 == 2 && (o == null || o.optBoolean("ok", true))
+            a.toast(msg.ifBlank { if (ok) "Guild Glory started" else "Start fail" }, ok)
+            if (ok) a.toast(pool.size.toString() + " bots · Guild " + guildUid + " ke liye farm kar rahe hain")
+        }
+    }
+
     private fun toggleFloat() {
         if (Floating.isShowing) {
             Floating.hide(a)
@@ -666,6 +846,10 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     /* -------------------------------------------------------------- updates */
 
     override fun onStatus(o: JSONObject) {
+        if (guild) {
+            onStatusGuild(o)
+            return
+        }
         val counts = o.optJSONObject("id_counts")
         val total = o.optInt("account_count", a.accounts.length())
         val online = if (counts != null) counts.optInt("available", 0) + counts.optInt("in_match", 0) else 0
@@ -689,6 +873,46 @@ class HomeScreen(a: MainActivity) : Screen(a) {
 
         if (running && !wasRunning) a.toast("Match runner chalu hai — bots join kar rahe hain")
         if (!running && wasRunning) a.toast("Match runner band ho gaya")
+        wasRunning = running
+        refreshFloatBtn()
+    }
+
+    private fun onStatusGuild(o: JSONObject) {
+        val g = o.optJSONObject("guild")
+        val total = o.optInt("account_count", a.accounts.length())
+        val counts = o.optJSONObject("id_counts")
+        val on = if (counts != null)
+            counts.optInt("available", 0) + counts.optInt("in_match", 0) +
+                counts.optInt("online", 0) + counts.optInt("team", 0)
+        else g?.optInt("alive", 0) ?: 0
+
+        statGlory?.text = Fmt.num(g?.optInt("total_glory", 0) ?: 0)
+        statGroups?.text = Fmt.num(g?.optInt("groups", 0) ?: 0)
+        statOnline?.text = Fmt.num(on)
+        created?.text = Fmt.num(total)
+        guildStarted?.text = Fmt.num(g?.optInt("matches_started", 0) ?: 0)
+        guildDone?.text = Fmt.num(g?.optInt("matches_done", 0) ?: 0)
+
+        val running = o.optBoolean("running", false)
+        uptime?.text = Fmt.clock(if (running) o.optInt("elapsed", 0) else 0)
+        val gd = o.optString("guild_uid", "").ifBlank { Prefs.guildUid }
+        guildInfo?.text = "Guild " + (if (gd.isBlank()) "-" else gd) +
+            " · " + (g?.optInt("squad_size", 4) ?: 4) + " per group · max " +
+            (g?.optInt("max_squads", 4) ?: 4) + " squads · live " +
+            (g?.optInt("live_matches", 0) ?: 0) +
+            (if ((g?.optInt("matches_failed", 0) ?: 0) > 0)
+                " · fail " + (g?.optInt("matches_failed", 0) ?: 0) else "")
+
+        runPill?.text = if (running) "LIVE" else "IDLE"
+        runPill?.setTextColor(if (running) p.accent2 else p.muted)
+        runPill?.background = UI.rounded(a, if (running) UI.alpha(p.accent2, 0.16f) else p.chip, 9f)
+
+        runBtn?.setLabel(if (running) "Stop" else "Start")
+        runBtn?.setGlyph(if (running) GlyphView.G.STOP else GlyphView.G.PLAY)
+        runBtn?.style(if (running) "red" else "green")
+
+        if (running && !wasRunning) a.toast("Guild Glory chalu hai — squads matches khel rahe hain")
+        if (!running && wasRunning) a.toast("Guild Glory band ho gaya")
         wasRunning = running
         refreshFloatBtn()
     }

@@ -39,4 +39,29 @@ object Prefs {
     var perPage: Int
         get() = s()?.getInt("per_page", 10) ?: 10
         set(v) { s()?.edit()?.putInt("per_page", v)?.apply() }
+
+    /* ---------------- section: craftland | guild ---------------- */
+
+    var section: String
+        get() = s()?.getString("section", "craftland") ?: "craftland"
+        set(v) { s()?.edit()?.putString("section", v)?.apply() }
+
+    fun isGuild(): Boolean = section == "guild"
+
+    var guildUid: String
+        get() = s()?.getString("guild_uid", "") ?: ""
+        set(v) { s()?.edit()?.putString("guild_uid", v)?.apply() }
+
+    /** Guild me kitne accounts chalane hain (4,8,...,48 chips). */
+    var guildCount: Int
+        get() = s()?.getInt("guild_count", 4) ?: 4
+        set(v) { s()?.edit()?.putInt("guild_count", v)?.apply() }
+
+    var guildSquadSize: Int
+        get() = s()?.getInt("guild_squad", 4) ?: 4
+        set(v) { s()?.edit()?.putInt("guild_squad", v)?.apply() }
+
+    var guildMaxSquads: Int
+        get() = s()?.getInt("guild_max_squads", 4) ?: 4
+        set(v) { s()?.edit()?.putInt("guild_max_squads", v)?.apply() }
 }

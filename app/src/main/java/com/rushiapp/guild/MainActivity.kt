@@ -25,7 +25,9 @@ class MainActivity : Activity() {
     private var themeName: String = "dark"
 
     /* data cache */
-    var status: JSONObject? = null
+    var status: JSONObject? = null            // active section ka status
+    var craftlandStatus: JSONObject? = null
+    var guildStatus: JSONObject? = null
     var accounts: JSONArray = JSONArray()
     var gen: JSONObject? = null
 
@@ -37,8 +39,22 @@ class MainActivity : Activity() {
     private var splashStatus: TextView? = null
     private var netBanner: TextView? = null
 
-    val logLines = ArrayList<String>()
-    var lastLogId = 0
+    /* Logs: dono sections ke apne logs (mode ke hisaab se dikhte hain). */
+    private val logStore = HashMap<String, ArrayList<String>>()
+    private val logSeq = HashMap<String, Int>()
+
+    fun logsOf(mode: String): ArrayList<String> = logStore.getOrPut(mode) { ArrayList() }
+
+    val logLines: ArrayList<String> get() = logsOf(Prefs.section)
+
+    fun clearLogsFor(mode: String) {
+        logsOf(mode).clear()
+        logSeq[mode] = 0
+    }
+
+    fun resetModeCache(mode: String) {
+        logSeq[mode] = 0
+    }
 
     private var tabIndex = 0
     private var booted = false
@@ -50,18 +66,29 @@ class MainActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
 
+    private fun applyStatus(mode: String, o: JSONObject) {
+        if (mode == "guild") guildStatus = o else craftlandStatus = o
+        if (Prefs.section == mode) {
+            status = o
+            dispatchStatus()
+        }
+        if (Floating.isShowing) Floating.update(this)
+    }
+
     private val pollStatus = object : Runnable {
         override fun run() {
-            Api.get("/api/status") { code, o ->
+            Api.raw("GET", "/api/status?mode=craftland", null) { code, o ->
                 if (code == 200 && o != null) {
                     failStreak = 0
-                    status = o
-                    dispatchStatus()
+                    applyStatus("craftland", o)
                     showBanner(false, "")
                 } else {
                     failStreak++
                     if (failStreak >= 3) showBanner(true, "Server se connection toot gaya — retry…")
                 }
+            }
+            Api.raw("GET", "/api/status?mode=guild", null) { code, o ->
+                if (code == 200 && o != null) applyStatus("guild", o)
             }
             handler.postDelayed(this, 1600)
         }
@@ -93,28 +120,35 @@ class MainActivity : Activity() {
         }
     }
 
-    private val pollLogs = object : Runnable {
-        override fun run() {
-            Api.get("/api/logs?since=" + lastLogId) { code, o ->
-                if (code == 200 && o != null) {
-                    val arr = o.optJSONArray("logs")
-                    if (arr != null && arr.length() > 0) {
-                        for (i in 0 until arr.length()) {
-                            val it = arr.optJSONObject(i) ?: continue
-                            val id = it.optInt("id", 0)
-                            if (id > lastLogId) lastLogId = id
-                            val ts = it.optString("ts", "")
-                            val txt = it.optString("text", "")
-                            if (txt.isNotBlank()) {
-                                logLines.add((if (ts.isBlank()) "" else ts + "  ") + txt)
-                                while (logLines.size > 400) logLines.removeAt(0)
-                            }
+    private fun pollLogsFor(mode: String) {
+        val since = logSeq[mode] ?: 0
+        Api.raw("GET", "/api/logs?mode=" + mode + "&since=" + since, null) { code, o ->
+            if (code == 200 && o != null) {
+                val arr = o.optJSONArray("logs")
+                if (arr != null && arr.length() > 0) {
+                    val store = logsOf(mode)
+                    for (i in 0 until arr.length()) {
+                        val it = arr.optJSONObject(i) ?: continue
+                        val id = it.optInt("id", 0)
+                        if (id > (logSeq[mode] ?: 0)) logSeq[mode] = id
+                        val ts = it.optString("ts", "")
+                        val txt = it.optString("text", "")
+                        if (txt.isNotBlank()) {
+                            store.add((if (ts.isBlank()) "" else ts + "  ") + txt)
+                            while (store.size > 400) store.removeAt(0)
                         }
-                        if (tabIndex == 0) home.onLogs(logLines)
-                        if (Floating.isShowing) Floating.update(this@MainActivity)
                     }
+                    if (tabIndex == 0 && Prefs.section == mode) home.onLogs(store)
+                    if (Floating.isShowing) Floating.update(this@MainActivity)
                 }
             }
+        }
+    }
+
+    private val pollLogs = object : Runnable {
+        override fun run() {
+            pollLogsFor("craftland")
+            pollLogsFor("guild")
             handler.postDelayed(this, 1500)
         }
     }
@@ -268,7 +302,29 @@ class MainActivity : Activity() {
         host.addView(view, params)
         if (index == 1) { accs.refresh() }
         if (index == 2) settings.refreshPerms()
-        if (index == 0) { dispatchStatus(); dispatchGen(); home.onLogs(logLines) }
+        if (index == 0) {
+            dispatchStatus(); dispatchGen(); home.onLogs(logLines)
+            Api.get("/api/accounts") { code, o ->
+                if (code == 200 && o != null) {
+                    accounts = Api.arr(o, "accounts")
+                    dispatchAccounts()
+                }
+            }
+        }
+    }
+
+    /** Header ke select-section se Craftland / Guild Glory switch. */
+    fun switchSection(mode: String) {
+        val want = if (mode == "guild") "guild" else "craftland"
+        if (Prefs.section == want) return
+        Prefs.section = want
+        status = if (want == "guild") guildStatus else craftlandStatus
+        accounts = JSONArray()
+        gen = null
+        home = HomeScreen(this)
+        accs = AccountsScreen(this)
+        showTab(0, true)
+        toast(if (want == "guild") "Section: GUILD GLORY" else "Section: CRAFTLAND", true)
     }
 
     fun rebuildTheme(name: String) {

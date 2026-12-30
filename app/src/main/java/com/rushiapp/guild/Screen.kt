@@ -75,4 +75,16 @@ object Fmt {
     val regions = listOf("IND", "BD", "ID", "SG", "PK", "ME", "VN", "TH", "BR", "SAC", "ALL")
 
     val presets = listOf(10, 25, 40, 80, 100, 150, 200, 400, 500)
+
+    /** Guild Glory account chips: 4, 8, 12 … 48 */
+    val guildPresets = listOf(4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48)
+
+    fun dur(sec: Int): String {
+        val s = if (sec < 0) 0 else sec
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        if (h > 0) return h.toString() + "h " + m + "m"
+        if (m > 0) return m.toString() + "m " + (s % 60) + "s"
+        return s.toString() + "s"
+    }
 }

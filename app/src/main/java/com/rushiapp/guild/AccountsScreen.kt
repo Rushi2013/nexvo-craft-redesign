@@ -187,9 +187,22 @@ class AccountsScreen(a: MainActivity) : Screen(a) {
         val name = o.optString("ingame_name", "").ifBlank { o.optString("nickname", "") }
             .ifBlank { "Account " + uid.takeLast(4) }
         val status = o.optString("status", "")
-        val online = status == "available" || status == "in_match"
+        val guildMode = Prefs.isGuild()
+        val banned = o.optBoolean("banned", false) || status == "banned"
+        val online = !banned && (status == "available" || status == "in_match" ||
+            status == "online" || status == "team")
         val busy = status == "in_match"
         val region = Fmt.region(o)
+        val statusText = when (status) {
+            "in_match" -> "IN MATCH"
+            "team" -> "TEAM"
+            "online" -> "ONLINE"
+            "offline" -> "OFFLINE"
+            "banned" -> "BANNED"
+            "available" -> "ONLINE"
+            "off" -> "OFFLINE"
+            else -> status.uppercase().ifBlank { "OFFLINE" }
+        }
 
         val card = LinearLayout(c)
         card.orientation = LinearLayout.HORIZONTAL
@@ -218,16 +231,43 @@ class AccountsScreen(a: MainActivity) : Screen(a) {
 
         val mid = UI.column(c)
         mid.addView(UI.text(c, name, 13.5f, p.text, true))
+        val stateColor = when {
+            banned -> p.red
+            status == "in_match" -> p.accent2
+            online -> p.green
+            else -> p.dim
+        }
         val sub = UI.text(
             c,
-            (if (online) "● Online" else "○ Offline") + "  ·  " + region + "  ·  UID " + uid.takeLast(8),
+            (if (banned) "⛔ " else if (online) "● " else "○ ") + statusText +
+                "  ·  " + region + "  ·  UID " + uid.takeLast(8),
             10.5f,
-            if (online) p.green else p.dim
+            stateColor
         )
         mid.addView(sub)
         mid.addView(UI.gap(c, 4f))
-        val joined = o.optInt("joined", 0)
-        mid.addView(UI.text(c, "Joined " + joined + "  ·  " + status, 9.5f, p.dim))
+        if (guildMode) {
+            val honour = if (o.has("honour_score") && !o.isNull("honour_score"))
+                o.optInt("honour_score", 0).toString() else "—"
+            val glory = o.optInt("glory", 0)
+            val matches = o.optInt("matches_done", 0)
+            val play = Fmt.dur(o.optInt("playing_seconds", 0))
+            val squad = o.optInt("squad", 0)
+            mid.addView(UI.text(
+                c,
+                "Honour " + honour + "  ·  Glory +" + glory + "  ·  " + matches + " matches",
+                9.5f, p.dim
+            ))
+            mid.addView(UI.text(
+                c,
+                "Played " + play + "  ·  " + (if (squad > 0) "Squad " + squad else "No squad") +
+                    "  ·  " + (if (banned) "BANNED" else "ACTIVE"),
+                9.5f, if (banned) p.red else p.dim
+            ))
+        } else {
+            val joined = o.optInt("joined", 0)
+            mid.addView(UI.text(c, "Joined " + joined + "  ·  " + status, 9.5f, p.dim))
+        }
         card.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         val actions = UI.column(c)

@@ -73,11 +73,15 @@ object Floating {
     private var bubble: FrameLayout? = null
     private var panel: LinearLayout? = null
     private var badge: TextView? = null
-    private var onlineTv: TextView? = null
-    private var offlineTv: TextView? = null
-    private var timeTv: TextView? = null
     private var logsTv: TextView? = null
     private var titleTv: TextView? = null
+    private var craftOn: TextView? = null
+    private var craftOff: TextView? = null
+    private var craftTime: TextView? = null
+    private var guildOn: TextView? = null
+    private var guildGlory: TextView? = null
+    private var guildMeta: TextView? = null
+    private var guildSection: LinearLayout? = null
     private var expanded = false
 
     fun show(a: MainActivity) {
@@ -141,32 +145,56 @@ object Floating {
 
             panelBox.addView(UI.gap(a, 10f))
 
-            val stats = LinearLayout(a)
-            stats.orientation = LinearLayout.HORIZONTAL
-            val onBox = miniStat(a, "ONLINE", p.green)
-            val offBox = miniStat(a, "OFFLINE", p.red)
-            onlineTv = onBox.second
-            offlineTv = offBox.second
-            val slp1 = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            slp1.rightMargin = a.dp(8f)
-            stats.addView(onBox.first, slp1)
-            stats.addView(offBox.first, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            panelBox.addView(stats)
+            /* ---------- SECTION 1: CRAFTLAND (upar) ---------- */
+            val craftBox = LinearLayout(a)
+            craftBox.orientation = LinearLayout.VERTICAL
+            craftBox.background = UI.rounded(a, p.card2, 12f, p.stroke, 1f)
+            craftBox.setPadding(a.dp(10f), a.dp(8f), a.dp(10f), a.dp(8f))
+            craftBox.addView(UI.text(a, "CRAFTLAND", 9f, p.accent1, true))
+            craftBox.addView(UI.gap(a, 6f))
+            val cstats = LinearLayout(a)
+            cstats.orientation = LinearLayout.HORIZONTAL
+            val conBox = miniStat(a, "ONLINE", p.green)
+            val coffBox = miniStat(a, "OFFLINE", p.red)
+            craftOn = conBox.second
+            craftOff = coffBox.second
+            val clp1 = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            clp1.rightMargin = a.dp(8f)
+            cstats.addView(conBox.first, clp1)
+            cstats.addView(coffBox.first, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            craftBox.addView(cstats)
+            craftBox.addView(UI.gap(a, 6f))
+            val cTime = UI.text(a, "Playing: 00:00:00", 10f, p.muted, true)
+            craftBox.addView(cTime)
+            craftTime = cTime
+            panelBox.addView(craftBox)
 
+            /* ---------- SECTION 2: GUILD GLORY (niche) ---------- */
             panelBox.addView(UI.gap(a, 8f))
-            val timeBox = LinearLayout(a)
-            timeBox.orientation = LinearLayout.HORIZONTAL
-            timeBox.gravity = Gravity.CENTER_VERTICAL
-            timeBox.background = UI.rounded(a, p.card2, 12f, p.stroke, 1f)
-            timeBox.setPadding(a.dp(10f), a.dp(8f), a.dp(10f), a.dp(8f))
-            val clock = GlyphView(a)
-            clock.set(GlyphView.G.REFRESH, p.accent1)
-            clock.layoutParams = LinearLayout.LayoutParams(a.dp(14f), a.dp(14f))
-            timeBox.addView(clock)
-            val timeLabel = UI.text(a, " Playing: 00:00:00", 11f, p.muted, true)
-            timeBox.addView(timeLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            timeTv = timeLabel
-            panelBox.addView(timeBox)
+            val gBox = LinearLayout(a)
+            gBox.orientation = LinearLayout.VERTICAL
+            gBox.background = UI.rounded(a, p.card2, 12f, p.stroke, 1f)
+            gBox.setPadding(a.dp(10f), a.dp(8f), a.dp(10f), a.dp(8f))
+            gBox.addView(UI.text(a, "GUILD GLORY", 9f, p.accent2, true))
+            gBox.addView(UI.gap(a, 6f))
+            val gstats = LinearLayout(a)
+            gstats.orientation = LinearLayout.HORIZONTAL
+            val gonBox = miniStat(a, "ONLINE", p.green)
+            val ggloryBox = miniStat(a, "GLORY", p.accent2)
+            guildOn = gonBox.second
+            guildGlory = ggloryBox.second
+            val glp1 = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            glp1.rightMargin = a.dp(8f)
+            gstats.addView(gonBox.first, glp1)
+            gstats.addView(ggloryBox.first, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            gBox.addView(gstats)
+            gBox.addView(UI.gap(a, 6f))
+            val gMeta = UI.text(a, "Matches 0 · Groups 0", 10f, p.muted, true)
+            gBox.addView(gMeta)
+            guildMeta = gMeta
+            gBox.visibility = View.GONE
+            guildSection = gBox
+            panelBox.addView(gBox)
 
             panelBox.addView(UI.gap(a, 8f))
             val logsTitle = UI.text(a, "LATEST LOGS", 9.5f, p.muted, true)
@@ -197,10 +225,11 @@ object Floating {
             stop.isClickable = true
             stop.setOnClickListener { v ->
                 val act = a
-                Api.post("/api/stop", JSONObject()) { code, o ->
+                Api.postRaw("/api/stop?mode=craftland", JSONObject()) { code, o ->
                     UI.toast(act.window.decorView as android.view.ViewGroup, act,
                         if (o != null) Api.str(o, "message", "Stop bheja gaya") else "Stop fail", act.p, code / 100 == 2)
                 }
+                Api.postRaw("/api/stop?mode=guild", JSONObject()) { _, _ -> }
             }
             panelBox.addView(stop)
 
@@ -331,26 +360,74 @@ object Floating {
         return t
     }
 
+    private var lastRender = 0L
+
     fun update(a: MainActivity) {
         if (!isShowing) return
-        val p = a.p
-        val st = a.status
-        val running = st?.optBoolean("running", false) ?: false
-        val counts = st?.optJSONObject("id_counts")
-        val on = (counts?.optInt("available", 0) ?: 0) + (counts?.optInt("in_match", 0) ?: 0)
-        val totalN = st?.optInt("account_count", a.accounts.length()) ?: a.accounts.length()
-        val off = Math.max(0, totalN - on)
+        render(a, a.craftlandStatus, a.guildStatus)
+        val now = System.currentTimeMillis()
+        if (now - lastRender < 900) return
+        lastRender = now
+        /* Floating window khud dono sections ka status refresh karta hai — agar
+           user dusre section me hai tab bhi panel live rahe. */
+        Api.getRaw("/api/status?mode=craftland") { code, o ->
+            if (code == 200 && o != null) {
+                a.craftlandStatus = o
+                render(a, a.craftlandStatus, a.guildStatus)
+            }
+        }
+        Api.getRaw("/api/status?mode=guild") { code, o ->
+            if (code == 200 && o != null) {
+                a.guildStatus = o
+                render(a, a.craftlandStatus, a.guildStatus)
+            }
+        }
+    }
 
-        badge?.text = if (on > 999) "999+" else on.toString()
-        badge?.background = if (running)
+    /** Ek panel me dono sections: upar Craftland, niche Guild Glory. */
+    private fun render(a: MainActivity, craft: JSONObject?, guild: JSONObject?) {
+        val p = a.p
+        val cr = craft?.optBoolean("running", false) ?: false
+        val gr = guild?.optBoolean("running", false) ?: false
+
+        val cCounts = craft?.optJSONObject("id_counts")
+        val con = (cCounts?.optInt("available", 0) ?: 0) + (cCounts?.optInt("in_match", 0) ?: 0)
+        val cTotal = craft?.optInt("account_count", a.accounts.length()) ?: a.accounts.length()
+        val coff = Math.max(0, cTotal - con)
+
+        val g = guild?.optJSONObject("guild")
+        val gAlive = g?.optInt("alive", 0) ?: 0
+        val gCounts = guild?.optJSONObject("id_counts")
+        val gon = if (gAlive > 0) gAlive else
+            ((gCounts?.optInt("available", 0) ?: 0) + (gCounts?.optInt("in_match", 0) ?: 0) +
+                (gCounts?.optInt("online", 0) ?: 0) + (gCounts?.optInt("team", 0) ?: 0))
+
+        badge?.text = if (con + gon > 999) "999+" else (con + gon).toString()
+        badge?.background = if (cr || gr)
             UI.grad(a, p.green, UI.shade(p.green, 0.7f), 9f)
         else UI.rounded(a, p.dim, 9f)
-        onlineTv?.text = Fmt.num(on)
-        offlineTv?.text = Fmt.num(off)
-        timeTv?.text = " Playing: " + Fmt.clock(if (running) st?.optInt("elapsed", 0) ?: 0 else 0)
-        titleTv?.text = if (running) "RUSHI MODS · LIVE" else "RUSHI MODS"
+        titleTv?.text = when {
+            cr && gr -> "RUSHI MODS · BOTH LIVE"
+            cr -> "RUSHI MODS · CRAFTLAND"
+            gr -> "RUSHI MODS · GUILD GLORY"
+            else -> "RUSHI MODS"
+        }
 
-        val lines = a.logLines
+        craftOn?.text = Fmt.num(con)
+        craftOff?.text = Fmt.num(coff)
+        craftTime?.text = "Playing: " + Fmt.clock(if (cr) craft?.optInt("elapsed", 0) ?: 0 else 0) +
+            (if (cr) "" else "  ·  idle")
+
+        guildSection?.visibility = if (gr) View.VISIBLE else View.GONE
+        if (gr) {
+            guildOn?.text = Fmt.num(gon)
+            guildGlory?.text = Fmt.num(g?.optInt("total_glory", 0) ?: 0)
+            guildMeta?.text = "Matches " + Fmt.num(g?.optInt("matches_done", 0) ?: 0) +
+                " · Groups " + Fmt.num(g?.optInt("groups", 0) ?: 0) +
+                " · " + Fmt.clock(guild?.optInt("elapsed", 0) ?: 0)
+        }
+
+        val lines = if (gr && !cr) a.logsOf("guild") else a.logLines
         if (logsTv != null) {
             if (lines.isEmpty()) {
                 logsTv?.text = "Abhi koi log nahi"
@@ -365,4 +442,5 @@ object Floating {
             }
         }
     }
+
 }
