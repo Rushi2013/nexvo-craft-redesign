@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-NEXVO MODS — Guest Account Generator (OB61 TURBO / v5.1)
+RUSHI MODS — Guest Account Generator (OB61 TURBO / v5.1)
 Engine: KAIYO X GEN — OB61 TURBO ALL-SERVER STRICT + HOST FALLBACK
 Flow: guest:register -> token:grant -> MajorRegister -> ChooseRegion ->
       MajorLogin -> GetLoginData ; single-id lock verify per region.
-All accounts are named NEXVO1, NEXVO2, NEXVO3 ... (sequential).
+All accounts are named Rushi<digits> ... (sequential).
 Proxy pool from proxies.txt (per-worker rotate). Region "ALL" = all servers.
 """
 
@@ -556,7 +556,7 @@ _NAME_MIX = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"
 
 
 def _scan_name_counter_locked():
-    """Start after the biggest NEXVO<n> already saved on this phone."""
+    """Start after the biggest Rushi<n> already saved on this phone."""
     global _NAME_COUNTER
     mx = 0
     names = []
@@ -571,23 +571,23 @@ def _scan_name_counter_locked():
     except Exception:
         pass
     for nm in names:
-        m = re.match(r"^NEXVO(\d+)$", nm.strip().upper())
+        m = re.match(r"^(?:NEXVO|RUSHI)(\d+)$", nm.strip().upper())
         if m:
             try:
                 mx = max(mx, int(m.group(1)))
             except Exception:
                 pass
     if mx <= 0:
-        # fresh install: NEXVO1/2/3 sab log use karte hain -> global collision.
-        # random 4-digit se start karo, phir sequential NEXVO<n> chalta rahe.
+        # fresh install: Rushi1/2/3 sab log use karte hain -> global collision.
+        # random 4-digit se start karo, phir sequential Rushi<n> chalta rahe.
         mx = random.randint(1000, 8999)
     if mx > _NAME_COUNTER:
         _NAME_COUNTER = mx
 
 
-def _next_nexvo_name(prefix="NEXVO"):
+def _next_nexvo_name(prefix="Rushi"):
     global _NAME_COUNTER, _NAME_READY
-    stem = re.sub(r"[^A-Za-z0-9]", "", (prefix or "NEXVO")).upper()[:5] or "NEXVO"
+    stem = re.sub(r"[^A-Za-z0-9]", "", (prefix or "Rushi"))[:6] or "Rushi"
     with _NAME_LOCK:
         if not _NAME_READY:
             _scan_name_counter_locked()
@@ -606,7 +606,7 @@ def _next_nexvo_name(prefix="NEXVO"):
     return (head + str(number))[:12]
 
 
-def generate_random_name(prefix="NEXVO"):
+def generate_random_name(prefix="Rushi"):
     return _next_nexvo_name(prefix)
 
 
@@ -1089,7 +1089,7 @@ def _lock_ok(lock, reg):
     if not lock: return False
     return str(lock).upper() in _region_family(reg)
 
-def generate_one(region, proxy=None, prefix="NEXVO"):
+def generate_one(region, proxy=None, prefix="Rushi"):
     reg = str(region or "BD").upper()
     lang = _lang_for(reg)
     s = new_session(proxy)
@@ -1100,7 +1100,7 @@ def generate_one(region, proxy=None, prefix="NEXVO"):
         acc = {"uid": uid, "password": password, "access_token": at, "open_id": oid,
                "device_id": device_id, "name": name, "region": reg, "client_ip": client_ip}
         # Name collision -> MajorRegister 200 but no account id ("MR-no-id").
-        # Retry with fresh NEXVO name on the same guest uid (few tries).
+        # Retry with fresh Rushi name on the same guest uid (few tries).
         _mr_err = None
         for _mr_i in range(40):
             try:
@@ -1240,7 +1240,7 @@ def _probe_proxies(timeout=1.4):
     return res if res else [None]
 
 
-async def auto_generate_accounts(count=4, region="IND", name_prefix="NEXVO", threads=24, **kw):
+async def auto_generate_accounts(count=4, region="IND", name_prefix="Rushi", threads=24, **kw):
     """ui_server calls this. Runs threaded workers; returns list of account dicts."""
     import asyncio
     global _NAME_READY, PROXIES
@@ -1258,7 +1258,7 @@ async def auto_generate_accounts(count=4, region="IND", name_prefix="NEXVO", thr
         if reg_in == "IN":
             reg_in = "IND"
         regs = [reg_in]
-    prefix = str(name_prefix or "NEXVO").strip() or "NEXVO"
+    prefix = str(name_prefix or "Rushi").strip() or "Rushi"
 
     try:
         load_proxies()

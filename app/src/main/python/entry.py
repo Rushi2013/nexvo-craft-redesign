@@ -1,4 +1,4 @@
-"""Android entry point for the Nexvo Mods control center web UI.
+"""Android entry point for the Rushi Mods control center web UI.
 
 Starts the project's own HTTP server (ui_server.py) on 127.0.0.1 so the app's
 WebView can load it like a normal website.
@@ -55,7 +55,7 @@ def start(preferred_port=8765, data_dir="", user_id="", expiry=""):
                 raise last_err if last_err else RuntimeError("no free port")
 
             _state["port"] = port
-            print("[+] Nexvo Mods: http://127.0.0.1:%d" % port, flush=True)
+            print("[+] Rushi Mods: http://127.0.0.1:%d" % port, flush=True)
             print("[+] Login: admin / craftland123", flush=True)
             srv.serve_forever()
         except Exception:

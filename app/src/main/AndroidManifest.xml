@@ -42,7 +42,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the Nexvo Mods local control server alive while minimised"/>
+                android:value="Keeps the Rushi Mods local control server alive while minimised"/>
         </service>
     </application>
 </manifest>
