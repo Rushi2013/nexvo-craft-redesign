@@ -76,10 +76,9 @@ public final class c implements Runnable {
                 try {
                     if (mainActivity7.pageLoaded) {
                         mainActivity7.hideSplash();
-                    } else if (mainActivity7.splash != null && mainActivity7.splash.getVisibility() == 0 && mainActivity7.statusText != null) {
-                        mainActivity7.statusText.setVisibility(0);
-                        mainActivity7.statusText.setTextSize(12.0f);
-                        mainActivity7.statusText.setText("Loading slow… tap karo RETRY ke liye");
+                    } else {
+                        /* Never leave the user on an endless splash screen: show a retry page. */
+                        mainActivity7.showFallback("LOADING SLOW", "Console page 20 second me load nahi hua.\n\nServer port: " + mainActivity7.serverPort + "\nTarget: http://127.0.0.1:8765/\n\nRETRY dabao — dobara engine start hoga.");
                     }
                     return;
                 } catch (Throwable unused2) {

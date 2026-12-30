@@ -1515,8 +1515,44 @@ class UIHandler(BaseHTTPRequestHandler):
         token = self.headers.get("X-Auth-Token", "")
         return token in ACTIVE_TOKENS
 
+    def _serve_static(self, req_path):
+        """Serve bundled assets (lucide icons etc.) so the UI needs zero internet."""
+        name = os.path.basename(req_path or "")
+        if not name or name.startswith(".") or "/" in name or "\\" in name:
+            self.send_error(404, "Not found")
+            return
+        path = os.path.join(BASE_DIR, "static", name)
+        if not os.path.isfile(path):
+            self.send_error(404, "Not found")
+            return
+        ext = os.path.splitext(name)[1].lower()
+        ctype = {
+            ".js": "application/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".json": "application/json; charset=utf-8",
+            ".svg": "image/svg+xml",
+            ".png": "image/png",
+            ".woff2": "font/woff2",
+            ".txt": "text/plain; charset=utf-8",
+        }.get(ext, "application/octet-stream")
+        try:
+            with open(path, "rb") as f:
+                content = f.read()
+        except OSError:
+            self.send_error(404, "Not found")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "public, max-age=604800")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/static/"):
+            self._serve_static(parsed.path)
+            return
         if parsed.path in ("/", "/index.html"):
             index_path = os.path.join(BASE_DIR, "index.html")
             if not os.path.exists(index_path):
