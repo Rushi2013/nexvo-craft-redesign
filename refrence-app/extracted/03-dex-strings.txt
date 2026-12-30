@@ -1,6 +1,0 @@
-### apk/classes.dex
-### apk/classes2.dex
-### apk/classes3.dex
-### apk/classes4.dex
-### apk/classes5.dex
-### apk/classes6.dex
