@@ -195,3 +195,108 @@ _koi nahi_
 * `asset_pack_install_time/assets/bin/Data/globalgamemanagers.assets.split1 :: Matchmaking :: opMatchmakingSuccessRateData_Generated...................."...WorkshopMatchmakingSuccessRateData......COW.....Assembly-CSharp.&..`
 * `asset_pack_install_time/assets/bin/Data/globalgamemanagers.assets.split1 :: Matchmaking :: .GamePlay....Assembly-CSharp.....matchmaking.........................EMatchmaking....tcp.....Assembly-CSharp.....UIHudHackerDetec`
 * `asset_pack_install_time/assets/bin/Data/globalgamemanagers.assets.split1 :: Matchmaking :: .....Assembly-CSharp-firstpass.......(...LobbyServiceConnectionHandlerMatchmaking........................LobbyServiceConnectionHa`
+
+
+## Unity/C# class scan (globalgamemanagers)
+
+
+### LIKE classes
+
+* `UGCAPIGetMapInteractionUILikeState`
+* `UIUGCLikeIndicatorController`
+* `UIHudHumanlikeTargetDamageResultController`
+* `WorkshopLikeRateDescData_Generated`
+* `TDMLikeShopConfigData`
+* `WorkshopLikeRateDescData`
+* `UIHudHumanlikeTargetDamageResultView`
+* `UIHudMatchResultLikePopupView`
+* `ObserverHighLikeManager`
+* `UIHudTDMLikeShopEntryController`
+* `UIUGCLikeIndicatorView`
+* `LikesMessageData`
+* `UIHudTDMLikeShopController`
+* `UIHudSuperEmoteLikeController`
+* `CSSharedLikeItemData`
+* `UIHudMatchResultLikePopupController`
+* `UIHudTDMLikeShopEntryView`
+* `UIHudTDMLikeEquipItemController`
+* `UIHudSuperEmoteLikeView`
+
+### MATCH classes
+
+* `ReplayMatchEventData`
+* `ReplayMatchAchievementData`
+* `UIHudBanknoteMatchResultController`
+* `UILadderMatchSeasonCertificationPointsView`
+* `UIHudMatchResultInstantSurveyView`
+* `UICupMatchTeamMemberItemView`
+* `UIHUDUGC_MatchInfoSubTitleView`
+* `UIPostMatchTeammatePanelView`
+* `UILadderMatchLeaderboardController`
+* `UIHudPDMMatchResultItemController`
+* `UIHudVerticleMatchInfoController`
+* `UIHudMatchResultInstantSurveyScoreItemController`
+* `UIClanWarV2MatchStatus`
+* `LadderMatchSeasonChangePopup_2027View`
+* `UILadderMatchSplashView`
+* `UIHudMatchResultCSPeakState`
+* `UIHudGiantMatchInfoView`
+* `UIHudCSPeakLadderMatchResultView`
+* `UIDebugPlayerMatchSummaryDataItemView`
+* `UIBRMatchReviewBattleLogView`
+* `UIModelBigEvent_MatchNPC`
+* `UIMatchResultWinStreakSpecialView`
+* `UIMatchNpc_RewardBoxItemController`
+* `UIMatchMakingWaitingView`
+* `UICupMatchProfileItemView`
+* `UIBigEventTokenMatchResultRewardController`
+* `UIBRMatchReviewTeamMemberItemView`
+* `UIMatchNpc_RepeatRewardPrePopController`
+* `UICupMatchAccomplishedController`
+* `UIBooyahBountyMatchResultRewardView`
+
+### CLAN classes
+
+* `UIHudClanGameInfoController`
+* `UIClanRecruitController`
+* `LocLangData`
+* `UIModelClanTrend`
+* `UIClanTagItemView`
+* `UIClanWarV2MatchStatus`
+* `UIClanApplyItemController`
+* `UIClanSearchPopView`
+* `UIClanWarChampionshipMathPoolController`
+* `UIClanEditController`
+* `UIClanWarV2CdnTipsController`
+* `UIClanMemberPageView`
+* `UIChatClanContainerController`
+* `ClanConfigData`
+* `ClanLevelData`
+
+### NETWORK/PROTO classes
+
+* `WebSocketManager`
+* `NetworkAISamurai`
+* `WeaponIIVHammerNetwork`
+* `NetworkMessageDispatcher`
+* `UIFriendRequestItemController`
+* `NetworkDownloadEngine`
+* `NetworkAIPawnAnimComponent_HippoCrisisHuman`
+* `NetworkAIOniBoss`
+* `UIFriendRequestView`
+* `NetworkCryptologyUtil`
+* `NetworkDetectionClient`
+* `CrossBowNetwork`
+* `NetworkAIWolfAlpha`
+* `RequestCoolDownManager`
+* `NetworkAIPawnSkillPhaseMgr`
+* `UIAntiAddictionBRBindRequestWndController`
+* `UIHippoCrisisDragResponseContainer`
+* `UIAntiAddictionBRBindRequestWndView`
+* `NetworkAIOniMystery`
+* `NetworkMaterialHelper`
+* `UIWaitingForRequestCircleTopLayerController`
+* `NetworkAIHoloweenBoss`
+* `HttpRequest`
+* `NetworkUseEffectHelpAIPawn`
+* `BEVCON_HasValidRequest`
