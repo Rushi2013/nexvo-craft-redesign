@@ -551,13 +551,18 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
             frame = br_search_frame(br_search, s["region"], s["key"], s["iv"])
             return frame
 
+        # Working farm BR me search har ~4s par REPEAT hota hai (queue fresh
+        # rehti hai) aur match aane tak wahi connection khula rehta hai.
+        _search_interval = float(os.environ.get("BR_SEARCH_INTERVAL", "4.0"))
+        _search_total = max(20.0, float(search_wait))
+        _max_search_tries = max(1, int(_search_total / max(1.0, _search_interval)))
         if br_search:
             try:
                 _sf = _send_search()
                 writer.write(_sf)
                 await writer.drain()
                 _search_tries = 1
-                _search_deadline = time.time() + max(8.0, search_wait)
+                _search_deadline = time.time() + _search_interval
                 ok(f"BR SEARCH sent ({len(_sf)}B · real matchmaking · field1=1)")
                 _lg("INFO", f"search packet bheja · {len(_sf)}B "
                             f"(region={s['region']}, ver={CLIENT_VERSION})")
@@ -574,20 +579,22 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
 
         info(f"waiting ≤{MATCH_WAIT}s for match / UDP server…")
         _seen_ops = set()
-        deadline = time.time() + MATCH_WAIT + (search_wait if br_search else 0.0)
+        deadline = time.time() + (_search_total if br_search else MATCH_WAIT)
         while time.time() < deadline:
             if br_search and not _ticket_sent and time.time() > _search_deadline:
                 # Matchmaking queue me bane raho: search dobara bhejo (real
                 # client bhi interval par repeat karta hai). Custom-room
                 # ticket yahan bilkul nahi jaata.
-                if _search_tries < 4:
+                if _search_tries < _max_search_tries:
                     try:
                         writer.write(_send_search())
                         await writer.drain()
                         _search_tries += 1
-                        _search_deadline = time.time() + max(8.0, search_wait)
-                        info(f"BR SEARCH retry #{_search_tries} bheja "
-                             f"(queue me hain · response ka wait)")
+                        _search_deadline = time.time() + _search_interval
+                        if _search_tries % 5 == 0:
+                            _lg("INFO", f"queue me hain · search repeat "
+                                        f"#{_search_tries} · "
+                                        f"{int(_search_interval)}s interval")
                         continue
                     except Exception:
                         break
@@ -615,6 +622,8 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
                 continue
             if op.hex() == "0300":
                 # ── BR matchmaking response (working farm ka format) ──
+                _lg("INFO", f"0300 frame mila ({len(payload)}B) · hex "
+                            f"{payload[:40].hex()}")
                 if len(payload) < 30:
                     info(f"BR matchmaking: match starting… ({len(payload)}B)")
                     continue

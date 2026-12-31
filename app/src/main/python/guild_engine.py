@@ -51,7 +51,7 @@ SQUAD_SIZE_MIN = 2
 SELECT_CAP = 48
 # Real matchmaking (BR search) ka response kitni der tak wait karna hai
 # uske baad hi purana custom-room ticket fallback try hota hai.
-SEARCH_WAIT = float(os.environ.get("BR_SEARCH_WAIT", "20") or 20)
+SEARCH_WAIT = float(os.environ.get("BR_SEARCH_WAIT", "120") or 120)
 
 
 MODES = ("BR_RANK", "BR_CLASSIC")
@@ -345,8 +345,11 @@ async def _run_account(*, acc, group_no, total,
     fail_streak = 0
     # Matchmaking variants: (search region patch?, AUTH header)
     # Server/region ke hisaab se jo chalta hai wo khud lock ho jata hai.
-    _BR_VARIANTS = [("patch", "craftland"), ("patch", "online"),
-                    ("raw", "craftland"), ("raw", "online")]
+    # Evidence (device logs 10:11): search+patch → server connection band
+    # karta hai (reject); online AUTH → AUTH par hi band; raw region +
+    # craftland AUTH → connection khula rehta hai (queue me) = sahi variant.
+    _BR_VARIANTS = [("raw", "craftland"), ("patch", "craftland"),
+                    ("raw", "online"), ("patch", "online")]
     _try_no = 0
     _good_variant = None
     # Guild Glory me sirf REAL BR matchmaking (search packet) — Craftland
