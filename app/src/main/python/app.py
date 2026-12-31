@@ -229,6 +229,117 @@ def phase1_build_match_start(map_code: str) -> bytes:
 #             (TCP is closed before return; only UDP info kept)
 # ═══════════════════════════════════════════════════════════════════════
 
+# ═══════════════════════════════════════════════════════════════════════
+#  BR match-found response (opcode 0300)
+# ═══════════════════════════════════════════════════════════════════════
+# Working BR farm ka protocol: server match response ka hex "0300" se shuru
+# hota hai. 10-30B = "match starting, please wait"; 300B+ = MATCH FOUND.
+# Payload (5-byte header ke baad) ka proto:
+#   field 1  = match account id
+#   field 5  = { 1: block, 2: "ip:port", 3: udp_key, 4: token,
+#                42: match_code }
+#   field 42 = match_code (room code digits)
+# Gateway hold ki maximum umar (safety) — match lifetime se thoda zyada.
+HOLD_MAX_SECONDS = float(os.environ.get("BR_HOLD_SECONDS", "900"))
+
+
+def _br_field(tree, key):
+    v = tree.get(key)
+    if isinstance(v, list):
+        v = v[0] if v else None
+    if isinstance(v, (bytes, bytearray)) and len(v) > 1:
+        try:
+            v = bytes(v).decode()
+        except Exception:
+            pass
+    return v
+
+
+def parse_br_match(payload: bytes) -> dict | None:
+    """0300 match-found payload se UDP server / key / match code nikalo."""
+    try:
+        tree = parse_proto(payload)
+        if not isinstance(tree, dict):
+            return None
+        f5 = tree.get(5)
+        if isinstance(f5, list):
+            f5 = f5[0] if f5 else None
+        if isinstance(f5, (bytes, bytearray)):
+            f5 = parse_proto(bytes(f5))
+        if not isinstance(f5, dict):
+            f5 = {}
+        udp = _br_field(f5, 2)
+        udp_key = _br_field(f5, 3)
+        mcode = _br_field(f5, 42) or _br_field(tree, 42)
+        block_val = _br_field(f5, 1)
+        acc = _br_field(tree, 1)
+        if not udp or not udp_key:
+            return None
+        udp = str(udp)
+        if ":" not in udp:
+            return None
+        code = str(mcode or "").strip()
+        try:
+            mid = int(code) if code.isdigit() else abs(hash(code)) % (10 ** 9)
+        except Exception:
+            mid = 0
+        return {
+            "udp_server": udp,
+            "udp_key": str(udp_key),
+            "mask": DEFAULT_MASK,
+            "match_id": mid,
+            "match_code": code,
+            "block_val": to_int(block_val) if block_val is not None else 0,
+            "match_account_id": to_int(acc) if acc is not None else 0,
+        }
+    except Exception:
+        return None
+
+
+# Gateway holds: BR me match ke dauran TCP session khol kar rakhna padta hai,
+# warna account lobby me gir jata hai (reference farm me yahi hota hai).
+_GATEWAY_HOLDS: dict = {}
+
+
+async def _gateway_drain(reader, stop):
+    """Held gateway se aane wala data padhte raho (buffer block na ho)."""
+    while not stop.is_set():
+        try:
+            chunk = await asyncio.wait_for(reader.read(8192), timeout=1.0)
+        except asyncio.TimeoutError:
+            continue
+        except Exception:
+            return
+        if not chunk:
+            return
+
+
+def gateway_holds() -> int:
+    return len(_GATEWAY_HOLDS)
+
+
+async def release_hold(uid) -> None:
+    """Match khatam — gateway session band karo."""
+    rec = _GATEWAY_HOLDS.pop(str(uid), None)
+    if not rec:
+        return
+    try:
+        rec["stop"].set()
+    except Exception:
+        pass
+    for t in rec.get("tasks", []):
+        try:
+            if t and not t.done():
+                t.cancel()
+        except Exception:
+            pass
+    try:
+        rec["writer"].close()
+        await rec["writer"].wait_closed()
+    except Exception:
+        pass
+
+
 _TRANSIENT_HINTS = ("connection reset", "errno 104", "errno 111", "errno 110",
                     "connection aborted", "connection refused", "timed out",
                     "timeout", "temporarily unavailable", "ssl", "eof",
@@ -242,7 +353,8 @@ def _is_transient(exc) -> bool:
 
 async def phase2_send_and_wait(uid: str, pwd: str, raw_match_start: bytes = None,
                                region: str = None, br_search: bytes = None,
-                               search_wait: float = 20.0, tries: int = 3):
+                               search_wait: float = 20.0, tries: int = 3,
+                               hold_gateway: bool = False):
     """Transient network errors (Errno 104 reset / TLS / timeout) par khud retry.
 
     Garena gateway ek hi IP se burst AUTH par TCP reset (Errno 104) deta hai,
@@ -252,7 +364,7 @@ async def phase2_send_and_wait(uid: str, pwd: str, raw_match_start: bytes = None
     for attempt in range(1, max(1, int(tries)) + 1):
         try:
             return await _phase2_once(uid, pwd, raw_match_start, region,
-                                      br_search, search_wait)
+                                      br_search, search_wait, hold_gateway)
         except Exception as exc:      # noqa: BLE001
             last_exc = exc
             if not _is_transient(exc) or attempt >= tries:
@@ -268,7 +380,7 @@ async def phase2_send_and_wait(uid: str, pwd: str, raw_match_start: bytes = None
 
 async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
                        region: str = None, br_search: bytes = None,
-                       search_wait: float = 20.0):
+                       search_wait: float = 20.0, hold_gateway: bool = False):
     _proxy = None
     try:
         from protocol import proxy_for
@@ -343,54 +455,61 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
                 err("server closed after AUTH")
                 return None
 
-        # 1d14 (~0.65s after AUTH in fresh capture)
-        c = (_fv(1, 6)
-             + _fb(2, _fv(1, 3) + _fs(2, client_build_id()) + _fv(3, 2) + _fv(4, 1)))
-        writer.write(tcp_frame("1d14", c, s["key"], s["iv"]))
-        await writer.drain()
-        ok("1d14 sent")
-        await asyncio.sleep(TCP_PRELOAD_DELAY)
+        # Craftland/custom-room flow ka prelude. BR matchmaking me ye bhejna
+        # hi nahi hai: preload session ko "room" mode me daal deta hai aur
+        # search packet ka jawab server deta hi nahi.
+        if not br_search:
+            c = (_fv(1, 6)
+                 + _fb(2, _fv(1, 3) + _fs(2, client_build_id())
+                       + _fv(3, 2) + _fv(4, 1)))
+            writer.write(tcp_frame("1d14", c, s["key"], s["iv"]))
+            await writer.drain()
+            ok("1d14 sent")
+            await asyncio.sleep(TCP_PRELOAD_DELAY)
+            writer.write(tcp_frame(MATCH_OPCODE, bytes.fromhex(PRELOAD_HEX),
+                                   s["key"], s["iv"]))
+            await writer.drain()
+            ok(f"preload sent ({MATCH_OPCODE}/{PRELOAD_HEX})")
+            pre_deadline = time.time() + PRELOAD_WAIT
+            while time.time() < pre_deadline:
+                f = await fr.next_frame(timeout=0.5)
+                if not f:
+                    if reader.at_eof():
+                        err("server closed during preload")
+                        return None
+                    continue
+                op, payload = f
+                if op.hex() == "df00":
+                    continue
+                if op.hex() != "0e00":
+                    continue
+                tree = parse_proto(payload)
+                f4 = _first(tree, 4)
+                info(f"0e00 field4={f4} len={len(payload)}")
+                if to_int(f4) == 32:
+                    ok("preload ack received")
+                    break
 
-        # PRELOAD
-        writer.write(tcp_frame(MATCH_OPCODE, bytes.fromhex(PRELOAD_HEX),
-                               s["key"], s["iv"]))
-        await writer.drain()
-        ok(f"preload sent ({MATCH_OPCODE}/{PRELOAD_HEX})")
-
-        pre_deadline = time.time() + PRELOAD_WAIT
-        while time.time() < pre_deadline:
-            f = await fr.next_frame(timeout=0.5)
-            if not f:
-                if reader.at_eof():
-                    err("server closed during preload")
-                    return None
-                continue
-            op, payload = f
-            if op.hex() == "df00":
-                continue
-            if op.hex() != "0e00":
-                continue
-            tree = parse_proto(payload)
-            f4 = _first(tree, 4)
-            info(f"0e00 field4={f4} len={len(payload)}")
-            if to_int(f4) == 32:
-                ok("preload ack received")
-                break
-
-        # ── MATCH START ────────────────────────────────────────────────
-        # BR modes me pehle REAL matchmaking (search) packet jaata hai —
-        # outer field1=1 (Battle Royale). Custom-room ticket (field1=51)
-        # bots ko Craftland/Creative room me daal deta hai, is liye wo sirf
-        # last-resort fallback hai.
+        # ── MATCH START / REAL BR SEARCH ──────────────────────────────
         _ticket_sent = False
         _search_deadline = 0.0
+        _search_tries = 0
+        _sf = b""
+        _hold = False
+
+        def _send_search():
+            nonlocal _search_deadline, _search_tries
+            frame = br_search_frame(br_search, s["region"], s["key"], s["iv"])
+            return frame
+
         if br_search:
             try:
-                _sf = br_search_frame(br_search, s["region"], s["key"], s["iv"])
+                _sf = _send_search()
                 writer.write(_sf)
                 await writer.drain()
+                _search_tries = 1
+                _search_deadline = time.time() + max(8.0, search_wait)
                 ok(f"BR SEARCH sent ({len(_sf)}B · real matchmaking · field1=1)")
-                _search_deadline = time.time() + max(5.0, search_wait)
             except Exception as exc:
                 warn(f"BR search send fail · {str(exc)[:70]}")
                 br_search = None
@@ -402,22 +521,28 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
             ok("MATCH-START sent")
             _ticket_sent = True
 
-        info(f"waiting ≤{MATCH_WAIT}s for UDP server…")
+        info(f"waiting ≤{MATCH_WAIT}s for match / UDP server…")
         _seen_ops = set()
         deadline = time.time() + MATCH_WAIT + (search_wait if br_search else 0.0)
         while time.time() < deadline:
             if br_search and not _ticket_sent and time.time() > _search_deadline:
-                if raw_match_start:
-                    warn("BR search ka match response nahi aaya · "
-                         "custom-room ticket fallback (Craftland ho sakta hai)")
-                    writer.write(tcp_frame(MATCH_OPCODE, raw_match_start,
-                                           s["key"], s["iv"]))
-                    await writer.drain()
-                    _ticket_sent = True
-                else:
-                    warn("BR search ka match response nahi aaya · "
-                         "naya search retry hoga (Craftland fallback OFF)")
-                    break
+                # Matchmaking queue me bane raho: search dobara bhejo (real
+                # client bhi interval par repeat karta hai). Custom-room
+                # ticket yahan bilkul nahi jaata.
+                if _search_tries < 4:
+                    try:
+                        writer.write(_send_search())
+                        await writer.drain()
+                        _search_tries += 1
+                        _search_deadline = time.time() + max(8.0, search_wait)
+                        info(f"BR SEARCH retry #{_search_tries} bheja "
+                             f"(queue me hain · response ka wait)")
+                        continue
+                    except Exception:
+                        break
+                warn("BR search ka match response nahi aaya · naye "
+                     "connection se retry hoga (Craftland fallback OFF)")
+                break
             f = await fr.next_frame(timeout=1.0)
             if f and f[0].hex() not in ("0e00", "df00"):
                 _op = f[0].hex()
@@ -432,6 +557,38 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
             op, payload = f
             if op.hex() == "df00":
                 continue
+            if op.hex() == "0300":
+                # ── BR matchmaking response (working farm ka format) ──
+                if len(payload) < 30:
+                    info(f"BR matchmaking: match starting… ({len(payload)}B)")
+                    continue
+                _bm = parse_br_match(payload)
+                if not _bm:
+                    warn(f"0300 match payload parse nahi hua ({len(payload)}B)")
+                    continue
+                ok(f"MATCH FOUND · {_bm['udp_server']} · "
+                   f"match_code={_bm['match_code']!r} · "
+                   f"key {len(_bm['udp_key'])} chars")
+                if hold_gateway:
+                    _hold = True
+                return {
+                    "udp_server": _bm["udp_server"],
+                    "udp_key": _bm["udp_key"],
+                    "mask": _bm["mask"],
+                    "match_id": _bm["match_id"],
+                    "match_code": _bm["match_code"],
+                    "block_val": _bm["block_val"],
+                    "account_id": int(_bm["match_account_id"] or s["acc_id"]),
+                    "room_code": _bm["match_code"],
+                    "room_name": "",
+                    "jwt": s["jwt"],
+                    "login_uid": str(uid),
+                    "region": s["region"],
+                    "open_id": s.get("open_id"),
+                    "access_token": s.get("access_token"),
+                    "hold_gateway": bool(_hold),
+                }
+
             if op.hex() != "0e00":
                 continue
 
@@ -491,9 +648,28 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
         return None
 
     finally:
-        # Stop TCP heartbeat and close the TCP socket before returning.
-        # UDP handling happens entirely inside MatchSession, so we don't
-        # need the TCP connection after this point.
+        if result and result.get("hold_gateway"):
+            # BR: match ke dauran gateway TCP session khula rakhna zaroori
+            # hai — band karne par account lobby me gir jata hai aur match
+            # chhoot jata hai (reference farm bhi hold karta hai).
+            _drain_task = asyncio.create_task(_gateway_drain(reader, stop))
+
+            async def _hold_watchdog(_uid=uid, _stop=stop):
+                try:
+                    await asyncio.wait_for(_stop.wait(), timeout=HOLD_MAX_SECONDS)
+                except (asyncio.TimeoutError, asyncio.CancelledError):
+                    pass
+                await release_hold(_uid)
+
+            _wd = asyncio.create_task(_hold_watchdog())
+            _GATEWAY_HOLDS[str(uid)] = {
+                "stop": stop, "writer": writer,
+                "tasks": [bt, _drain_task, _wd],
+            }
+            ok("gateway session HOLD · match ke dauran khula rahega")
+            return result
+
+        # Craftland/custom-room: TCP ki zaroorat nahi, band kar do.
         if bt is not None and not bt.done():
             stop.set()
             try:

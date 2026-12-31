@@ -339,9 +339,7 @@ async def _run_account(*, acc, group_no, total,
 
     if honour is not None and honour < HONOR_MIN:
         log("WARN", f"{tag} low Honor Score ({honour}) · Rank lock ho sakta hai")
-    elif honour is None:
-        log("INFO", f"{tag} Honor Score JWT me nahi mila · estimate use hoga "
-                    f"(~1145 glory / 10 min)")
+    # honour None = JWT me claim nahi hota (normal) — log spam nahi karte.
 
     set_status(uid, "team")
     fail_streak = 0
@@ -362,7 +360,7 @@ async def _run_account(*, acc, group_no, total,
                 match = await bulk_app.phase2_send_and_wait(
                     uid, pwd, None, region,
                     br_search=protocol.br_search_payload(region or "IND"),
-                    search_wait=SEARCH_WAIT)
+                    search_wait=SEARCH_WAIT, hold_gateway=True)
             except Exception as exc:
                 match = None
                 log("ERROR", f"{tag} login exception · {str(exc)[:100]}")
@@ -418,6 +416,10 @@ async def _run_account(*, acc, group_no, total,
                 set_status(uid, "offline", last_log="not joined")
                 log("WARN", f"Group {group_no} skipped · not joined")
                 await session.stop_now()
+                try:
+                    await bulk_app.release_hold(uid)
+                except Exception:
+                    pass
                 if not await _sleep_or_stop(min(rejoin_delay, 5.0), stop):
                     return
                 continue
@@ -483,6 +485,11 @@ async def _run_account(*, acc, group_no, total,
                 if not tel.done():
                     tel.cancel()
                 _bump("live_matches", -1)
+                # BR gateway session match ke baad band karo
+                try:
+                    await bulk_app.release_hold(uid)
+                except Exception:
+                    pass
 
             played = max(0.0, time.time() - started)
             glory = glory_for_match(honour, played, glory_boost)
