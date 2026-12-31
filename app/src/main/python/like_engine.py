@@ -225,9 +225,15 @@ def _thread_main(accs, target_uid, likes, region, concurrency, log) -> None:
     finally:
         _set(running=False, finished_at=time.time())
         snap = snapshot()
-        _log("SYNC", f"Likes band · {snap['ok']} likes gaye · "
-                     f"{snap['fail']} fail · total {snap['done']}/"
-                     f"{snap['requested']}")
+        b, a2 = snap.get("likes_before"), snap.get("likes_after")
+        if b is not None and a2 is not None:
+            _log("SYNC", f"Likes band · {snap['ok']} requests server-200 · "
+                         f"{snap['fail']} fail · profile counter "
+                         f"{b} → {a2} (+{max(0, a2 - b)} verified)")
+        else:
+            _log("SYNC", f"Likes band · {snap['ok']} requests bheje · "
+                         f"{snap['fail']} fail · verify nahi hua "
+                         f"(profile counter nahi mila)")
         try:
             loop.close()
         except Exception:
@@ -266,7 +272,7 @@ async def _like_one(acc: dict, target_uid: str, region: str) -> tuple[bool, str]
     for attempt in (1, 2):
         res = await asyncio.to_thread(protocol.like_profile, jwt, target_uid, reg, uid)
         if res.get("ok"):
-            return True, f"{res.get('endpoint')} ✓"
+            return True, f"{res.get('endpoint')} 200"
         if res.get("http") in (401, 403) and attempt == 1:
             # JWT purana — dobara login karke ek aur try
             drop_token(uid)
@@ -320,21 +326,20 @@ async def _target_likes(acc: dict, target_uid: str, region: str):
         return None
 
 
-def _log_diff(pre: dict, post: dict, log) -> None:
-    if not pre or not post:
-        log("INFO", "profile verify skip · profile response nahi mila")
-        return
-    up = []
-    for k, v in post.items():
-        p = pre.get(k)
-        if isinstance(p, int) and isinstance(v, int) and v > p:
-            up.append(f"{k}: {p} → {v}")
-    if up:
-        log("READY", "profile me like counter badha · " + " · ".join(up[:3]))
-    else:
-        log("INFO", "profile me abhi koi number nahi badha (server-side "
-                    "delay ho sakta hai · likes count thodi der me update "
-                    "hota hai)")
+async def _bot_liked_target(acc: dict, target_uid: str, region: str):
+    """Bot ke `/GetLikedRecord` me target hai? (server-side proof)"""
+    jwt, reg = await _token_for(acc, region)
+    if not jwt:
+        return None
+    try:
+        ids = await asyncio.to_thread(protocol.get_liked_record, jwt, reg,
+                                      str(acc.get("uid") or ""))
+    except Exception:
+        return None
+    try:
+        return int(str(target_uid)) in [int(x) for x in (ids or [])]
+    except Exception:
+        return None
 
 
 async def _run_with_verify(accs, target_uid: str, likes: int, region: str,
@@ -355,6 +360,16 @@ async def _run_with_verify(accs, target_uid: str, likes: int, region: str,
         if delta > 0:
             log("READY", f"LIKES VERIFIED · {before} → {after} (+{delta})")
         else:
+            rec = await _bot_liked_target(accs[0], target_uid, region)
+            if rec is True:
+                log("WARN", "server ne like RECORD kar liya (GetLikedRecord me "
+                            "target hai) par profile counter thodi der me "
+                            "update hota hai — 1-2 min baad profile refresh karo")
+            elif rec is False:
+                log("ERROR", "server ne like record bhi nahi kiya (GetLikedRecord "
+                            "khali) · in accounts ke paas like quota nahi — "
+                            "Progress Accounts ON karke Craftland/Guild pool "
+                            "use karo")
             log("ERROR", f"likes nahi badhe ({before} → {after}) · server ne "
                          f"200 diya par profile me kuch nahi aaya — is account "
                          f"pool me like quota nahi (guest level-1) ya match "
@@ -405,8 +420,8 @@ async def _run(accs, target_uid: str, likes: int, region: str,
                 n_done = STATE["done"]
             log("MATCH" if ok else "WARN",
                 f"bot {uid} · target {target_uid} · "
-                f"{'LIKE ✓' if ok else 'fail'} · {note} "
-                f"· {n_ok}/{likes} likes ({n_done} tried)")
+                f"{'LIKE bheja' if ok else 'fail'} · {note} "
+                f"· {n_ok}/{likes} requests ({n_done} tried)")
             await asyncio.sleep(random.uniform(GAP_MIN, GAP_MAX))
 
     log("RUN", f"Like batch start · target {target_uid} · {likes} likes · "
