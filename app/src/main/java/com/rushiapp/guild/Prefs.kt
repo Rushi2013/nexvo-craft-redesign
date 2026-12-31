@@ -48,6 +48,18 @@ object Prefs {
 
     fun isGuild(): Boolean = section == "guild"
 
+    fun isLike(): Boolean = section == "like"
+
+    /* ---------------- Like Bots (target UID + likes) ---------------- */
+
+    var likeTarget: String
+        get() = s()?.getString("like_target", "") ?: ""
+        set(v) { s()?.edit()?.putString("like_target", v)?.apply() }
+
+    var likeCount: Int
+        get() = s()?.getInt("like_count", 10) ?: 10
+        set(v) { s()?.edit()?.putInt("like_count", v)?.apply() }
+
     var guildUid: String
         get() = s()?.getString("guild_uid", "") ?: ""
         set(v) { s()?.edit()?.putString("guild_uid", v)?.apply() }

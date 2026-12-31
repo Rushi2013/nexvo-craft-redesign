@@ -27,7 +27,11 @@ object Api {
     fun base(): String = "http://127.0.0.1:" + Engine.port
 
     /** Active section — har request ke saath mode= bhejta hai. */
-    fun modeParam(): String = "mode=" + (if (Prefs.isGuild()) "guild" else "craftland")
+    fun modeParam(): String = "mode=" + when {
+        Prefs.section == "like" -> "like"
+        Prefs.isGuild() -> "guild"
+        else -> "craftland"
+    }
 
     private fun withMode(path: String): String {
         val sep = if (path.contains("?")) "&" else "?"

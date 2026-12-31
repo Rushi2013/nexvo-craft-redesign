@@ -298,7 +298,8 @@ class LauncherController:
         self._jwt_alive = False
         self._jwt_done_count = 0
         self._jwt_bad_total = 0
-        _suffix = "" if self.mode == "craftland" else "_guild"
+        _suffix = {"craftland": "", "guild": "_guild", "like": "_like"}.get(
+            self.mode, "_guild")
         self.accounts_path = os.path.join(DATA_DIR, "accounts%s.json" % _suffix)
         self.banned_path = os.path.join(DATA_DIR, "banned_uids%s.json" % _suffix)
         self.glory_path = os.path.join(DATA_DIR, "glory_stats%s.json" % _suffix)
@@ -1809,6 +1810,17 @@ try:
 except Exception:
     GUILD_CONTROLLER = CONTROLLER
 
+# ── Like Bots section ka apna controller + apne accounts ────────────────
+try:
+    LIKE_CONTROLLER = LauncherController(mode="like")
+    try:
+        LIKE_CONTROLLER.push_log(_logfmt.fmt(
+            "BOOT", "Like Bots section ready · target UID daalo, likes bhejo"))
+    except Exception:
+        pass
+except Exception:
+    LIKE_CONTROLLER = CONTROLLER
+
 
 # ── NexvoMods Account Generator ───────────────────────────────────────
 # gen.py (CraftLand create + activator) ko app ke andar chalata hai.
@@ -2332,6 +2344,51 @@ def start_account_generation(count: int, region: str = "IND", threads: int = 128
     return True, f"Generator start — {count} accounts ban rahe hain (NEXVO naam)"
 
 
+# ═══════════════════════════════════════════════════════════════════════
+#  Like Bots section helpers
+# ═══════════════════════════════════════════════════════════════════════
+def _like_payload(ctl) -> dict:
+    """Like section ka status (UI isi ko poll karta hai)."""
+    try:
+        import like_engine as _le
+        snap = _le.snapshot()
+    except Exception:
+        snap = {}
+    try:
+        with ctl.lock:
+            acc_count = len(ctl.accounts)
+    except Exception:
+        acc_count = 0
+    snap["accounts"] = acc_count
+    snap["section"] = "like"
+    snap["target_uid"] = snap.get("target_uid") or ""
+    snap["running"] = bool(snap.get("running"))
+    snap["remaining"] = max(0, int(snap.get("requested") or 0)
+                            - int(snap.get("ok") or 0))
+    snap["need_accounts"] = max(0, int(snap.get("requested") or 0)
+                                - int(acc_count or 0))
+    return snap
+
+
+def _like_start(ctl, target_uid: str, likes, region: str = "IND",
+                concurrency=0):
+    import like_engine as _le
+
+    def _log(lvl, msg):
+        try:
+            ctl.push_log(_logfmt.fmt(lvl, msg))
+        except Exception:
+            pass
+
+    try:
+        conc = int(concurrency or 0) or _le.CONCURRENCY
+    except Exception:
+        conc = _le.CONCURRENCY
+    ok_flag, msg = _le.start(ctl, target_uid, likes, region=region,
+                             concurrency=conc, log=_log)
+    return ok_flag, msg
+
+
 def resolve_mode(parsed, body=None):
     """`?mode=guild` ya path `/api/g/...` ya body {"mode":"guild"} se mode."""
     try:
@@ -2348,10 +2405,16 @@ def resolve_mode(parsed, body=None):
             mode = "guild"
         else:
             mode = "craftland"
+    if mode in ("like", "likes", "likebot", "like_bots", "like-bots"):
+        return "like"
+    if re.match(r"^/(?:api/)?like(?:/|$)", parsed.path or ""):
+        return "like"
     return "guild" if mode in ("guild", "g", "gg") else "craftland"
 
 
 def controller_for(mode):
+    if mode == "like":
+        return LIKE_CONTROLLER
     return GUILD_CONTROLLER if mode == "guild" else CONTROLLER
 
 
@@ -2495,6 +2558,8 @@ class UIHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"entries": CONTROLLER.qualified_entries()})
         elif parsed.path == "/api/generate-accounts":
             self._send_json(200, _gen_state(_mode))
+        elif parsed.path == "/api/like":
+            self._send_json(200, _like_payload(CONTROLLER))
         else:
             self.send_error(404, "Not found")
 
@@ -2662,6 +2727,24 @@ class UIHandler(BaseHTTPRequestHandler):
             self._send_json(200 if ok_flag else 409,
                             {"ok": ok_flag, "message": msg,
                              "gen": _gen_state(_mode)})
+        elif parsed.path == "/api/like/start":
+            _t = str(body.get("target_uid") or body.get("target") or "").strip()
+            _n = body.get("likes") or body.get("count") or 0
+            _okl, _msg = _like_start(CONTROLLER, _t, _n,
+                                     region=body.get("region") or "IND",
+                                     concurrency=body.get("concurrency") or 0)
+            self._send_json(200 if _okl else 409,
+                            {"ok": _okl, "message": _msg,
+                             "like": _like_payload(CONTROLLER)})
+        elif parsed.path == "/api/like/stop":
+            import like_engine as _le
+            _le.stop()
+            self._send_json(200, {"ok": True, "message": "Likes stop ho rahe hain",
+                                  "like": _like_payload(CONTROLLER)})
+        elif parsed.path == "/api/like/reset":
+            import like_engine as _le
+            _le.reset()
+            self._send_json(200, {"ok": True, "like": _like_payload(CONTROLLER)})
         elif parsed.path == "/api/generate-accounts/stop":
             stopped_ok = False
             try:

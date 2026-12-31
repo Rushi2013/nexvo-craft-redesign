@@ -133,21 +133,26 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         card.addView(UI.gap(c, 8f))
 
         val row = UI.row(c)
-        val modes = listOf("craftland" to "Craftland", "guild" to "Guild Glory")
+        val modes = listOf("craftland" to "Craftland",
+                           "guild" to "Guild Glory",
+                           "like" to "Like Bots")
         for ((i, m) in modes.withIndex()) {
-            val on = (m.first == "guild") == guild
+            val on = Prefs.section == m.first
             val box = LinearLayout(c)
             box.orientation = LinearLayout.HORIZONTAL
             box.gravity = Gravity.CENTER
             box.background = if (on) UI.grad(c, p.accent1, p.accent2, 14f)
             else UI.rounded(c, p.chip, 14f, p.stroke, 1f)
             val g = GlyphView(c)
-            g.set(if (m.first == "guild") GlyphView.G.USERS else GlyphView.G.HOME,
-                if (on) p.onAccent else p.muted)
+            g.set(when (m.first) {
+                "guild" -> GlyphView.G.USERS
+                "like" -> GlyphView.G.BOLT
+                else -> GlyphView.G.HOME
+            }, if (on) p.onAccent else p.muted)
             val gs = c.dp(15f)
             g.layoutParams = LinearLayout.LayoutParams(gs, gs)
             box.addView(g)
-            val t = UI.text(c, "  " + m.second, 12.5f, if (on) p.onAccent else p.text, true)
+            val t = UI.text(c, " " + m.second, 10.5f, if (on) p.onAccent else p.text, true)
             box.addView(t)
             box.isClickable = true
             box.setPadding(c.dp(10f), c.dp(11f), c.dp(10f), c.dp(11f))
@@ -155,7 +160,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
                 if (m.first != Prefs.section) a.switchSection(m.first)
             }
             val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            lp.rightMargin = if (i == 0) c.dp(8f) else 0
+            if (i < modes.size - 1) lp.rightMargin = c.dp(6f)
             row.addView(box, lp)
         }
         card.addView(row)

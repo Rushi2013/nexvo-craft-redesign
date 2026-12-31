@@ -2087,6 +2087,109 @@ def _workshop_search(jwt, code6):
     return None
 
 
+# ═══════════════════════════════════════════════════════════════════════
+#  PROFILE LIKE  (Like Bots section)
+# ═══════════════════════════════════════════════════════════════════════
+# Free Fire profile like client API par jaata hai (wahi host jahan
+# RequestJoinClan jaata hai). Body protobuf: {1: target_uid}. Endpoint ke
+# naam version ke saath badalte hain, is liye 3 candidate try hote hain aur
+# jo 200 deta hai wahi lock ho jata hai.
+LIKE_ENDPOINTS = ("/LikeProfile", "/LikePlayerProfile", "/SendProfileLike")
+
+
+def like_profile(jwt, target_uid, region=REGION, uid=None, proxy=None,
+                 timeout=15, client_base=None, endpoints=None, app_type=0):
+    """Target ke profile par ek like bhejo.
+
+    Return: {"ok": bool, "http": int, "endpoint": str, "body": str,
+             "fields": [...], "note": str}
+    """
+    out = {"ok": False, "http": 0, "endpoint": "", "body": "",
+           "fields": [], "note": ""}
+    try:
+        tuid = int(str(target_uid).strip())
+    except Exception:
+        out["note"] = "target UID numeric nahi hai"
+        return out
+    if not jwt:
+        out["note"] = "JWT nahi mila"
+        return out
+    reg = _canonical_login_region(region)
+    cbase = _clan_base(reg, client_base)
+    hdrs = _getlogin_headers(jwt, reg, uid=str(uid or ""), client_base=cbase)
+    bodies = [("f1", {1: tuid})]
+    if int(app_type or 0):
+        bodies.append(("f1+f2", {1: tuid, 2: int(app_type)}))
+    last = ""
+    for ep in (endpoints or LIKE_ENDPOINTS):
+        for tag, fields in bodies:
+            try:
+                r = _post_with_rotation(cbase + ep, _serialize(fields), hdrs,
+                                        proxy=proxy, timeout=timeout)
+            except Exception as exc:
+                last = f"{ep} {tag} · {str(exc)[:40]}"
+                continue
+            out["http"] = int(getattr(r, "status_code", 0) or 0)
+            out["endpoint"] = ep
+            out["body"] = tag
+            try:
+                out["fields"] = sorted(parse_proto(r.content or b"").keys())
+            except Exception:
+                out["fields"] = []
+            if out["http"] == 200:
+                out["ok"] = True
+                out["note"] = "like sent"
+                return out
+            last = f"{ep} {tag} HTTP {out['http']}"
+            if out["http"] in (401, 403):
+                out["note"] = "JWT reject (expired/invalid)"
+                return out
+    out["note"] = last or "koi endpoint kaam nahi kiya"
+    return out
+
+
+def profile_int_map(jwt, target_uid, region=REGION, uid=None, proxy=None,
+                    timeout=15, client_base=None):
+    """GetPlayerPersonalShow se saare integer fields ka flat map.
+
+    Like-count ka exact field number version ke saath badalta hai, is liye
+    hum poora map nikaal ke like se pehle/baad diff karte hain — jis field
+    ki value badhe wahi likes counter hai (self-discovery, koi guess nahi).
+    """
+    try:
+        tuid = int(str(target_uid).strip())
+    except Exception:
+        return {}
+    reg = _canonical_login_region(region)
+    cbase = _clan_base(reg, client_base)
+    hdrs = _getlogin_headers(jwt, reg, uid=str(uid or ""), client_base=cbase)
+    try:
+        r = _post_with_rotation(cbase + "/GetPlayerPersonalShow",
+                                _serialize({1: tuid}), hdrs,
+                                proxy=proxy, timeout=timeout)
+    except Exception:
+        return {}
+    if getattr(r, "status_code", 0) != 200:
+        return {}
+    flat = {}
+
+    def walk(node, path):
+        if isinstance(node, dict):
+            for k in node:
+                walk(node[k], path + [str(k)])
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                walk(v, path + [str(i)])
+        elif isinstance(node, int) and not isinstance(node, bool):
+            flat[".".join(path)] = int(node)
+
+    try:
+        walk(parse_proto(r.content or b""), [])
+    except Exception:
+        return {}
+    return flat
+
+
 def send_workshop_like(jwt, workshop_code, proxy=None, timeout=30):
     """POST https://client.ind.freefiremobile.com/SendWorkshopLike
 

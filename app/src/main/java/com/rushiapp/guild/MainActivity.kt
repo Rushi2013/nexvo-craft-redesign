@@ -63,11 +63,18 @@ class MainActivity : Activity() {
     lateinit var home: HomeScreen
     lateinit var accs: AccountsScreen
     lateinit var settings: SettingsScreen
+    lateinit var like: LikeScreen
+
+    /* Like Bots section ka apna status (alag section, alag logs) */
+    var likeStatus: JSONObject? = null
+    var likeState: JSONObject? = null
 
     private val handler = Handler(Looper.getMainLooper())
 
     private fun applyStatus(mode: String, o: JSONObject) {
-        if (mode == "guild") guildStatus = o else craftlandStatus = o
+        if (mode == "guild") guildStatus = o
+        else if (mode == "like") likeStatus = o
+        else craftlandStatus = o
         if (Prefs.section == mode) {
             status = o
             dispatchStatus()
@@ -89,6 +96,15 @@ class MainActivity : Activity() {
             }
             Api.raw("GET", "/api/status?mode=guild", null) { code, o ->
                 if (code == 200 && o != null) applyStatus("guild", o)
+            }
+            Api.raw("GET", "/api/status?mode=like", null) { code, o ->
+                if (code == 200 && o != null) applyStatus("like", o)
+            }
+            Api.raw("GET", "/api/like?mode=like", null) { code, o ->
+                if (code == 200 && o != null) {
+                    likeState = o
+                    if (Prefs.section == "like") dispatchLike()
+                }
             }
             handler.postDelayed(this, 1600)
         }
@@ -138,7 +154,9 @@ class MainActivity : Activity() {
                             while (store.size > 400) store.removeAt(0)
                         }
                     }
-                    if (tabIndex == 0 && Prefs.section == mode) home.onLogs(store)
+                    if (tabIndex == 0 && Prefs.section == mode) {
+                        if (mode == "like") like.onLogs(store) else home.onLogs(store)
+                    }
                     if (Floating.isShowing) Floating.update(this@MainActivity)
                 }
             }
@@ -149,6 +167,7 @@ class MainActivity : Activity() {
         override fun run() {
             pollLogsFor("craftland")
             pollLogsFor("guild")
+            pollLogsFor("like")
             handler.postDelayed(this, 1500)
         }
     }
@@ -161,6 +180,7 @@ class MainActivity : Activity() {
         applyWindowTheme()
         home = HomeScreen(this)
         accs = AccountsScreen(this)
+        like = LikeScreen(this)
         settings = SettingsScreen(this)
         buildShell()
         bootEngine()
@@ -293,7 +313,7 @@ class MainActivity : Activity() {
         val view: View = when (index) {
             1 -> accs.ensure()
             2 -> settings.ensure()
-            else -> home.ensure()
+            else -> if (Prefs.section == "like") like.ensure() else home.ensure()
         }
         val params = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
@@ -302,6 +322,16 @@ class MainActivity : Activity() {
         host.addView(view, params)
         if (index == 1) { accs.refresh() }
         if (index == 2) settings.refreshPerms()
+        if (index == 0 && Prefs.section == "like") {
+            dispatchStatus(); dispatchLike(); like.onLogs(logLines)
+            Api.get("/api/accounts") { code, o ->
+                if (code == 200 && o != null) {
+                    accounts = Api.arr(o, "accounts")
+                    dispatchAccounts()
+                }
+            }
+            return
+        }
         if (index == 0) {
             dispatchStatus(); dispatchGen(); home.onLogs(logLines)
             Api.get("/api/accounts") { code, o ->
@@ -315,16 +345,29 @@ class MainActivity : Activity() {
 
     /** Header ke select-section se Craftland / Guild Glory switch. */
     fun switchSection(mode: String) {
-        val want = if (mode == "guild") "guild" else "craftland"
+        val want = when (mode) {
+            "guild" -> "guild"
+            "like" -> "like"
+            else -> "craftland"
+        }
         if (Prefs.section == want) return
         Prefs.section = want
-        status = if (want == "guild") guildStatus else craftlandStatus
+        status = when (want) {
+            "guild" -> guildStatus
+            "like" -> likeStatus
+            else -> craftlandStatus
+        }
         accounts = JSONArray()
         gen = null
         home = HomeScreen(this)
         accs = AccountsScreen(this)
+        like = LikeScreen(this)
         showTab(0, true)
-        toast(if (want == "guild") "Section: GUILD GLORY" else "Section: CRAFTLAND", true)
+        toast("Section: " + when (want) {
+            "guild" -> "GUILD GLORY"
+            "like" -> "LIKE BOTS"
+            else -> "CRAFTLAND"
+        }, true)
     }
 
     fun rebuildTheme(name: String) {
@@ -334,6 +377,7 @@ class MainActivity : Activity() {
         applyWindowTheme()
         home = HomeScreen(this)
         accs = AccountsScreen(this)
+        like = LikeScreen(this)
         settings = SettingsScreen(this)
         buildShell()
         dispatchStatus()
@@ -497,16 +541,107 @@ class MainActivity : Activity() {
 
     /* -------------------------------------------------------------- dispatch */
 
+    /* ══════════════════════════ LIKE BOTS actions ══════════════════════ */
+
+    /** Like section ke apne accounts generate karo (jitne likes chahiye). */
+    fun onLikeGenerate(count: Int) {
+        val n = if (count <= 0) 10 else count
+        Prefs.likeCount = n
+        val body = JSONObject()
+        body.put("count", n)
+        body.put("region", Prefs.region)
+        body.put("threads", if (n >= 400) 64 else if (n >= 100) 48 else 32)
+        body.put("mode", "like")
+        toast("Accounts generate ho rahe hain · " + Fmt.num(n), true)
+        Api.postRaw("/api/generate-accounts", body) { code, o ->
+            if (code / 100 == 2) {
+                toast("Generator chalu · " + Fmt.num(n) + " accounts", true)
+            } else {
+                toast(Api.str(o, "message", "Generate fail"), false)
+            }
+        }
+    }
+
+    /** Target UID par likes bhejo (ek account = ek like). */
+    fun onLikeStart(target: String, likes: Int) {
+        val t = target.trim()
+        if (t.isEmpty() || !t.all { it.isDigit() }) {
+            toast("Target ka in-game UID daalo (sirf digits)", false)
+            return
+        }
+        if (a_accounts() < likes) {
+            toast("Accounts kam hain (" + Fmt.num(a_accounts()) + "/" + Fmt.num(likes) +
+                ") · pehle Generate dabao", false)
+            return
+        }
+        val body = JSONObject()
+        body.put("target_uid", t)
+        body.put("likes", likes)
+        body.put("region", Prefs.region)
+        body.put("mode", "like")
+        Prefs.likeTarget = t
+        Prefs.likeCount = likes
+        toast("Likes ja rahe hain · target " + t, true)
+        Api.postRaw("/api/like/start", body) { code, o ->
+            if (code / 100 == 2) {
+                likeState = o?.optJSONObject("like")
+                dispatchLike()
+            } else {
+                toast(Api.str(o, "message", "Like start fail"), false)
+            }
+        }
+    }
+
+    fun onLikeStop() {
+        Api.postRaw("/api/like/stop", JSONObject()) { _, o ->
+            likeState = o?.optJSONObject("like") ?: likeState
+            dispatchLike()
+            toast("Likes stop", true)
+        }
+    }
+
+    private fun a_accounts(): Int = accounts.length()
+
+    fun copyLikeLogs() {
+        try {
+            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                as android.content.ClipboardManager
+            val store = logsOf("like")
+            val text = if (store.isEmpty()) "Rushi Mods — Like logs khali hain"
+            else store.joinToString("\n")
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Rushi Mods like logs", text))
+            toast("Like logs copy ho gaye (" + store.size + " lines)", true)
+        } catch (e: Exception) {
+            toast("Copy fail", false)
+        }
+    }
+
+    fun clearLikeLogs() {
+        clearLogsFor("like")
+        like.onLogs(logsOf("like"))
+        toast("Like logs clear", true)
+    }
+
+    fun dispatchLike() {
+        val o = likeState ?: return
+        if (tabIndex == 0 && Prefs.section == "like") like.onLike(o)
+    }
+
     fun dispatchStatus() {
         val o = status ?: return
-        if (tabIndex == 0) home.onStatus(o)
+        if (tabIndex == 0) {
+            if (Prefs.section == "like") like.onStatus(o) else home.onStatus(o)
+        }
         if (tabIndex == 1) accs.onStatus(o)
         if (Floating.isShowing) Floating.update(this)
     }
 
     fun dispatchAccounts() {
         if (tabIndex == 1) accs.onAccounts(accounts)
-        if (tabIndex == 0) home.onAccounts(accounts)
+        if (tabIndex == 0) {
+            if (Prefs.section == "like") like.onAccounts(accounts)
+            else home.onAccounts(accounts)
+        }
     }
 
     fun dispatchGen() {
