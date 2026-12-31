@@ -65,6 +65,97 @@ def read_bytes(path, limit=MAX_FILE_MB * 1024 * 1024):
         return b""
 
 
+
+# ═══════════════════════════════════════════════════════════════════════
+#  Native scan: libil2cpp.so + Unity data me RPC / message names
+# ═══════════════════════════════════════════════════════════════════════
+RPC_RE = re.compile(rb"\b(?:CS|SC|Svr|Cli)?[A-Z][A-Za-z0-9]{3,38}(?:Req|Res|Request|Response|Info|Notify)\b")
+PROTO_HINT = re.compile(rb"\b[A-Z][A-Za-z0-9]{3,38}(?:Team|Match|Like|Clan|Player|Profile)[A-Za-z0-9]{0,20}\b")
+INTEREST = [
+    b"LikeProfile", b"LikePlayer", b"SendLike", b"ProfileLike", b"likeCount",
+    b"like_count", b"StartMatch", b"Matchmaking", b"SearchMatch", b"MatchFound",
+    b"RequestJoinClan", b"GetClanMembers", b"GetPlayerPersonalShow",
+    b"GetLoginData", b"MajorLogin",
+]
+
+
+def native_scan(src, out):
+    """Bade .so / Unity Data files me se RPC naam aur like/match strings."""
+    big = []
+    unity = []
+    for p in iter_files(src):
+        low = p.lower()
+        try:
+            size = os.path.getsize(p)
+        except Exception:
+            continue
+        if low.endswith(".so") or "libil2cpp" in low:
+            big.append((size, p))
+        elif "assets/bin/data" in low.replace(os.sep, "/") and size > 20000:
+            unity.append((size, p))
+    big.sort(reverse=True)
+    unity.sort(reverse=True)
+
+    rpc = Counter()
+    proto = Counter()
+    hits = []
+    for size, path in big[:3] + unity[:40]:
+        data = read_bytes(path, 300 * 1024 * 1024)
+        if not data:
+            continue
+        rel = os.path.relpath(path, src)
+        for m in set(RPC_RE.findall(data)):
+            try:
+                t = m.decode()
+            except Exception:
+                continue
+            if 6 <= len(t) <= 40:
+                rpc[t] += 1
+        for m in set(PROTO_HINT.findall(data)):
+            try:
+                t = m.decode()
+            except Exception:
+                continue
+            if 6 <= len(t) <= 44:
+                proto[t] += 1
+        for kw in INTEREST:
+            start = 0
+            found = 0
+            while found < 6:
+                idx = data.find(kw, start)
+                if idx < 0:
+                    break
+                start = idx + 1
+                found += 1
+                ctx = data[max(0, idx - 70):idx + 110]
+                ctx = re.sub(rb"[^\x20-\x7e]", b".", ctx).decode("utf-8", "replace")
+                hits.append(f"{rel} :: {kw.decode()} :: {ctx}")
+
+    like_rpc = sorted([k for k in rpc if "like" in k.lower()], key=lambda k: -rpc[k])
+    match_rpc = sorted([k for k in rpc if "match" in k.lower()], key=lambda k: -rpc[k])
+    clan_rpc = sorted([k for k in rpc if "clan" in k.lower()], key=lambda k: -rpc[k])
+    login_rpc = sorted([k for k in rpc if "login" in k.lower() or "auth" in k.lower()],
+                       key=lambda k: -rpc[k])
+
+    with open(os.path.join(out, "native-rpc.txt"), "w", encoding="utf-8") as f:
+        f.write("# RPC / message names (native + unity data scan)\n")
+        for title, lst in (("LIKE", like_rpc), ("MATCH", match_rpc),
+                           ("CLAN", clan_rpc), ("LOGIN", login_rpc),
+                           ("ALL(top 400)", sorted(rpc, key=lambda k: -rpc[k]))):
+            f.write(f"\n## {title}\n")
+            for k in lst[:400]:
+                f.write(f"{k}\t{rpc[k]}\n")
+    with open(os.path.join(out, "native-proto-names.txt"), "w", encoding="utf-8") as f:
+        for k in sorted(proto, key=lambda k: -proto[k])[:800]:
+            f.write(f"{k}\t{proto[k]}\n")
+    with open(os.path.join(out, "native-hits.txt"), "w", encoding="utf-8") as f:
+        for h in hits[:500]:
+            f.write(h + "\n")
+
+    return {"like_rpc": like_rpc[:25], "match_rpc": match_rpc[:25],
+            "clan_rpc": clan_rpc[:15], "login_rpc": login_rpc[:15],
+            "hits": hits[:30], "big": [os.path.relpath(p, src) for _, p in big[:5]]}
+
 def main():
     src = sys.argv[1] if len(sys.argv) > 1 else "."
     out = sys.argv[2] if len(sys.argv) > 2 else "docs/ff-apk"
@@ -174,6 +265,21 @@ def main():
     md.append("\n\n## Keyword hits (pehle 60)\n")
     md.append("\n".join(f"* `{h[:200]}`" for h in hits[:60]) or "_koi nahi_")
     md.append("\n\nBaaki detail: `endpoints.txt`, `keywords.txt`, `files.txt`\n")
+
+    nat = {}
+    try:
+        nat = native_scan(src, out)
+    except Exception as exc:
+        print("native scan failed:", exc)
+
+    md.append("\n\n## Native RPC scan (libil2cpp.so)\n")
+    md.append("* libs: " + ", ".join(f"`{b}`" for b in nat.get("big", [])))
+    for title, key in (("LIKE RPC", "like_rpc"), ("MATCH RPC", "match_rpc"),
+                       ("CLAN RPC", "clan_rpc"), ("LOGIN RPC", "login_rpc")):
+        md.append(f"\n### {title}\n")
+        md.append("\n".join(f"* `{x}`" for x in nat.get(key, [])) or "_koi nahi_")
+    md.append("\n### native keyword hits\n")
+    md.append("\n".join(f"* `{h[:220]}`" for h in nat.get("hits", [])) or "_koi nahi_")
 
     with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md))
