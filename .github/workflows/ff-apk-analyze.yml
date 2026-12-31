@@ -1,0 +1,96 @@
+name: FF APK Analyze
+
+# Free Fire ka official APK/XAPK GitHub runner par download hota hai (runner
+# ka internet open hai), extract hota hai, aur chhoti report repo me commit
+# ho jaati hai: docs/ff-apk/report.md + endpoints.txt + keywords.txt + files.txt
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "APK source"
+        type: choice
+        default: "apkpure-xapk"
+        options:
+          - "apkpure-xapk"
+          - "apkpure-apk"
+          - "apkcombo"
+
+permissions:
+  contents: write
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Download Free Fire APK/XAPK
+        run: |
+          set -x
+          mkdir -p /tmp/ff
+          UA="Mozilla/5.0 (Linux; Android 13; SM-S908E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Mobile Safari/537.36"
+          SOURCE="${{ inputs.source }}"
+          urls=""
+          if [ "$SOURCE" = "apkpure-xapk" ]; then
+            urls="https://d.apkpure.com/b/XAPK/com.garena.game.ffi?version=latest"
+          elif [ "$SOURCE" = "apkpure-apk" ]; then
+            urls="https://d.apkpure.com/b/APK/com.garena.game.ffi?version=latest"
+          else
+            urls="https://apkcombo.app/com.garena.game.ffi/xapk/download"
+          fi
+          ok=0
+          for u in $urls; do
+            echo "== try $u"
+            code=$(curl -L --fail --max-time 1800 -A "$UA" \
+                   -H "Accept: */*" -o /tmp/ff/dl.bin -w "%{http_code}" "$u" || true)
+            echo "http=$code size=$(stat -c%s /tmp/ff/dl.bin 2>/dev/null || echo 0)"
+            if [ -f /tmp/ff/dl.bin ] && [ "$(stat -c%s /tmp/ff/dl.bin)" -gt 50000000 ]; then
+              ok=1; break
+            fi
+          done
+          if [ "$ok" != "1" ]; then echo "download fail (network/Cloudflare)"; exit 1; fi
+          head -c 4 /tmp/ff/dl.bin | xxd | head -2
+          echo "downloaded $(stat -c%s /tmp/ff/dl.bin) bytes"
+
+      - name: Unpack XAPK/APK
+        run: |
+          cd /tmp/ff
+          mv dl.bin pkg.bin
+          rm -rf x && mkdir -p x
+          if head -c 2 pkg.bin | grep -q PK; then
+            unzip -o -q pkg.bin -d x || true
+            # nested apks (XAPK me base + splits hote hain)
+            find x -maxdepth 2 -name "*.apk" | while read a; do
+              d="x/$(basename "$a" .apk)"
+              mkdir -p "$d"
+              unzip -o -q "$a" -d "$d" || true
+            done
+          else
+            echo "not a zip — file type:"; file pkg.bin; exit 1
+          fi
+          du -sh x
+          ls x | head -20
+          rm -f pkg.bin
+
+      - name: Analyze (endpoints / keywords / versions)
+        run: |
+          python3 scripts/ff_apk_report.py /tmp/ff/x docs/ff-apk
+          ls -l docs/ff-apk
+          head -40 docs/ff-apk/report.md
+
+      - name: Commit report
+        run: |
+          git config user.name "rushi-apk-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add docs/ff-apk
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
+          git commit -m "chore(apk): Free Fire APK analysis report (auto)"
+          git push origin HEAD:${{ github.ref_name }}

@@ -399,9 +399,10 @@ async def _run_account(*, acc, group_no, total,
                 backoff = min(5.0 * (2 ** min(fail_streak - 1, 3)), 60.0)
                 st["_last_reason"] = str(st.get("last_reason") or "")
                 set_status(uid, "offline", last_log="match nahi mila")
-                log("WARN", f"Group {group_no} · BR search se match nahi mila "
-                            f"(server ne {int(SEARCH_WAIT)}s me match response "
-                            f"nahi diya) · {int(backoff)}s baad naya search")
+                log("WARN", f"Group {group_no} · match nahi mila "
+                            f"(search ke {int(SEARCH_WAIT)}s window me server "
+                            f"se match response nahi) · {int(backoff)}s baad "
+                            f"naya try")
                 if not await _sleep_or_stop(backoff, stop):
                     return
                 continue

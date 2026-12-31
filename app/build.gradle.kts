@@ -10,7 +10,7 @@ android {
         applicationId = "com.rushiapp.guild"
         minSdk = 24
         targetSdk = 34
-        versionCode = 53
+        versionCode = 54
         versionName = "1.0"
     }
     /* Stable signing key: har build same key se sign hota hai, isliye naya

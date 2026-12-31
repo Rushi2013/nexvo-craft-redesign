@@ -466,6 +466,8 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
     result = None
 
     try:
+        _rx_hex = []      # server ne kya bheja (diagnostics ke liye)
+
         # AUTH
         # AUTH — real-client format (fresh CRAFTLAND capture 2026-12-21):
         # 26B header: byte0(variable) region | acc_id(8) | kts(4) | 00000000
@@ -493,6 +495,8 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
         t0 = time.time()
         while time.time() - t0 < TCP_AUTH_WAIT:
             f = await _next_frame_tolerant(fr, timeout=0.5)
+            if f and len(_rx_hex) < 4:
+                _rx_hex.append(f[0].hex() + ":" + bytes(f[1][:24]).hex())
             if f:
                 if PKT_DEBUG:
                     info(f"RX {f[0].hex()} {len(f[1])}B body={f[1].hex()}")
@@ -501,7 +505,7 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
             elif reader.at_eof():
                 err("server closed after AUTH")
                 _lg("WARN", f"server ne AUTH ke baad connection band kiya "
-                            f"(header={auth_variant}) · doosra variant try hoga")
+                            f"(header={auth_variant}) · RX {_rx_hex or ['<none>']}")
                 return None
 
         # Craftland/custom-room flow ka prelude. BR matchmaking me ye bhejna
@@ -601,9 +605,11 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
                 warn("BR search ka match response nahi aaya · naye "
                      "connection se retry hoga (Craftland fallback OFF)")
                 _lg("WARN", f"{int(search_wait)}s me koi match response nahi "
-                            f"· server ops: {sorted(_seen_ops) or ['<none>']}")
+                            f"· RX {_rx_hex or ['<none>']}")
                 break
             f = await _next_frame_tolerant(fr, timeout=1.0)
+            if f and len(_rx_hex) < 4:
+                _rx_hex.append(f[0].hex() + ":" + bytes(f[1][:24]).hex())
             if f and f[0].hex() not in ("0e00", "df00"):
                 _op = f[0].hex()
                 if _op not in _seen_ops:
@@ -613,8 +619,9 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
             if not f:
                 if reader.at_eof():
                     err("server closed before match response")
-                    _lg("WARN", "server ne match response se pehle connection "
-                                "band kiya")
+                    _lg("WARN", f"server ne match response se pehle "
+                                f"connection band kiya · RX "
+                                f"{_rx_hex or ['<none>']}")
                     break
                 continue
             op, payload = f

@@ -16,7 +16,7 @@ Kaam kaise hota hai (steps):
 
 Rate limit / speed ke knobs (env ya start payload se):
   * LIKE_CONCURRENCY (default 6)  — ek waqt me kitne accounts parallel
-  * LIKE_GAP_MIN / LIKE_GAP_MAX   — har like ke beech gap (default 0.25-0.7s)
+  * LIKE_GAP_MIN / LIKE_GAP_MAX   — har like ke beech gap (default 0.08-0.20s)
   * 429 aane par us account ka exponential backoff (2s → 4s → 8s)
 """
 
@@ -35,9 +35,12 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("NEXVO_DATA_DIR") or BASE_DIR
 TOKENS_PATH = os.path.join(DATA_DIR, "like_tokens.json")
 
-CONCURRENCY = int(os.environ.get("LIKE_CONCURRENCY", "6") or 6)
-GAP_MIN = float(os.environ.get("LIKE_GAP_MIN", "0.25") or 0.25)
-GAP_MAX = float(os.environ.get("LIKE_GAP_MAX", "0.70") or 0.70)
+# Speed: 500 likes ~2 minute me. 16 parallel calls + chhota gap.
+# (Garena 429 de to LIKE_CONCURRENCY kam karo — 8-10 safe hai.)
+CONCURRENCY = int(os.environ.get("LIKE_CONCURRENCY", "16") or 16)
+GAP_MIN = float(os.environ.get("LIKE_GAP_MIN", "0.08") or 0.08)
+GAP_MAX = float(os.environ.get("LIKE_GAP_MAX", "0.20") or 0.20)
+MAX_WORKERS = 24
 TOKEN_TTL = 50 * 60          # JWT ~1 hour; 50 min safe
 
 _LOCK = threading.RLock()
@@ -316,7 +319,8 @@ async def _run_with_verify(accs, target_uid: str, likes: int, region: str,
 
 async def _run(accs, target_uid: str, likes: int, region: str,
                concurrency: int, log) -> None:
-    sem = asyncio.Semaphore(max(1, min(int(concurrency or 6), 12)))
+    conc = max(1, min(int(concurrency or CONCURRENCY), MAX_WORKERS))
+    sem = asyncio.Semaphore(conc)
     tokens_cache = {}          # account index marker (avoid double use)
     idx_lock = asyncio.Lock()
     next_idx = {"i": 0}
@@ -358,12 +362,22 @@ async def _run(accs, target_uid: str, likes: int, region: str,
             await asyncio.sleep(random.uniform(GAP_MIN, GAP_MAX))
 
     log("RUN", f"Like batch start · target {target_uid} · {likes} likes · "
-               f"{len(accs)} accounts · {concurrency} parallel")
-    workers = [asyncio.create_task(worker())
-               for _ in range(max(1, min(int(concurrency or 6), 12)))]
+               f"{len(accs)} accounts · {conc} parallel")
+    async def heartbeat():
+        last = -1
+        while not _STOP.is_set():
+            await asyncio.sleep(10)
+            with _LOCK:
+                okn, done = STATE["ok"], STATE["done"]
+            if okn != last:
+                last = okn
+                log("SYNC", f"likes {okn}/{likes} · {done} accounts tried")
+
+    hb = asyncio.create_task(heartbeat())
+    workers = [asyncio.create_task(worker()) for _ in range(conc)]
     try:
         await asyncio.gather(*workers, return_exceptions=True)
     finally:
-        for w in workers:
-            if not w.done():
-                w.cancel()
+        for t in workers + [hb]:
+            if not t.done():
+                t.cancel()
