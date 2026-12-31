@@ -158,3 +158,40 @@
 
 
 Baaki detail: `endpoints.txt`, `keywords.txt`, `files.txt`
+
+
+
+## Native RPC scan (libil2cpp.so)
+
+* libs: `config.arm64_v8a/lib/arm64-v8a/libil2cpp.so`, `config.arm64_v8a/lib/arm64-v8a/libunity.so`, `config.arm64_v8a/lib/arm64-v8a/libGGP.so`, `config.arm64_v8a/lib/arm64-v8a/libff_voice_engine.so`, `config.arm64_v8a/lib/arm64-v8a/libFirebaseCppApp-12_10_0.so`
+
+### LIKE RPC
+
+_koi nahi_
+
+### MATCH RPC
+
+_koi nahi_
+
+### CLAN RPC
+
+* `LocLangRes`
+
+### LOGIN RPC
+
+_koi nahi_
+
+### native keyword hits
+
+* `asset_pack_install_time/assets/bin/Data/8f9b18f4ce2d3714fb9b889faa8454d8 :: Matchmaking :: FEST_SETTING_INVALID,text.Ematchmaking_ErrCode_CREATEMEMBERFAIL,text.EMatchmaking_ErrCode_DISABLESPECTATE,text.EMatchmaking_ErrCo`
+* `asset_pack_install_time/assets/bin/Data/8f9b18f4ce2d3714fb9b889faa8454d8 :: Matchmaking :: Code_CREATEMEMBERFAIL,text.EMatchmaking_ErrCode_DISABLESPECTATE,text.EMatchmaking_ErrCode_EMULATORSPECTATE,text.EMatchmaking_ErrC`
+* `asset_pack_install_time/assets/bin/Data/8f9b18f4ce2d3714fb9b889faa8454d8 :: Matchmaking :: Code_DISABLESPECTATE,text.EMatchmaking_ErrCode_EMULATORSPECTATE,text.EMatchmaking_ErrCode_HACKERSPECTATE,text.Ematchmaking_ErrCod`
+* `asset_pack_install_time/assets/bin/Data/8f9b18f4ce2d3714fb9b889faa8454d8 :: Matchmaking :: GHPLAYERFORCLANWAR,text.Ematchmaking_ErrCode_PLAYERISNOTCAPTAIN,text.EMatchmaking_ErrCode_SPECTATEPLAYERINEMULATORPOOL,text.EMatc`
+* `asset_pack_install_time/assets/bin/Data/8f9b18f4ce2d3714fb9b889faa8454d8 :: Matchmaking :: TCAPTAIN,text.EMatchmaking_ErrCode_SPECTATEPLAYERINEMULATORPOOL,text.EMatchmaking_ErrCode_SPECTATEPLAYERINHACKERPOOL,text.EMatchm`
+* `asset_pack_install_time/assets/bin/Data/8f9b18f4ce2d3714fb9b889faa8454d8 :: Matchmaking :: ULATORPOOL,text.EMatchmaking_ErrCode_SPECTATEPLAYERINHACKERPOOL,text.EMatchmaking_ErrCode_SPECTATEPLAYERNOTINGAME,text.EMatchmaki`
+* `asset_pack_install_time/assets/bin/Data/globalgamemanagers.assets.split1 :: Matchmaking :: .TrainingWeaponTip.......COW.....Assembly-CSharp.&...UIHUDUGC_CrossMapMatchmakingController......cq*.........JzTi&...UIHUDUGC_Cro`
+* `asset_pack_install_time/assets/bin/Data/globalgamemanagers.assets.split1 :: Matchmaking :: ossMapMatchmakingController......cq*.........JzTi&...UIHUDUGC_CrossMapMatchmakingController......COW.....Assembly-CSharp.....Auto`
+* `asset_pack_install_time/assets/bin/Data/globalgamemanagers.assets.split1 :: Matchmaking :: HudCSMysteryBoxOptionItemView.....COW.....Assembly-CSharp.,...WorkshopMatchmakingSuccessRateData_Generated...................."..`
+* `asset_pack_install_time/assets/bin/Data/globalgamemanagers.assets.split1 :: Matchmaking :: opMatchmakingSuccessRateData_Generated...................."...WorkshopMatchmakingSuccessRateData......COW.....Assembly-CSharp.&..`
+* `asset_pack_install_time/assets/bin/Data/globalgamemanagers.assets.split1 :: Matchmaking :: .GamePlay....Assembly-CSharp.....matchmaking.........................EMatchmaking....tcp.....Assembly-CSharp.....UIHudHackerDetec`
+* `asset_pack_install_time/assets/bin/Data/globalgamemanagers.assets.split1 :: Matchmaking :: .....Assembly-CSharp-firstpass.......(...LobbyServiceConnectionHandlerMatchmaking........................LobbyServiceConnectionHa`
