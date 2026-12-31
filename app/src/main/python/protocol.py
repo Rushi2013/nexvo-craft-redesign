@@ -2268,6 +2268,24 @@ def br_search_frame(payload, region, key, iv):
     prefix = bytes([0x03, region_byte(region), 0x00])
     return prefix + ("0" * (6 - len(hx)) + hx).encode() + enc
 
+def tcp_auth_header_online(acc_id, region, kts, enc, *, first_byte=None):
+    """OnLine/BR matchmaking AUTH header — working BR farm ka exact format.
+
+    71 14 (IND) / 72 19 (BD) / 71 15 (baaki) + uid(8) + kts(4) +
+    00000000 (4) + len(4) + AES(jwt)  ->  22-byte header.
+    Craftland capture wala 26-byte header (extra kts+1 field) BR flow me
+    session ko "room" mode me daal deta hai, is liye matchmaking me ye chahiye.
+    """
+    r = str(region).upper()
+    b0 = (0x72 if r == "BD" else 0x71) if first_byte is None else int(first_byte) & 0xFF
+    return (bytes([b0, region_byte(region)])
+            + int(acc_id).to_bytes(8, "big")
+            + int(kts).to_bytes(4, "big")
+            + bytes(4)
+            + len(enc).to_bytes(4, "big")
+            + enc)
+
+
 def tcp_auth_header(acc_id, region, kts, enc, *, first_byte=None, short=False):
     # Fresh CRAFTLAND: 39698 = 26B header (first byte varied 0x91/0x7a),
     # 39800 = 18B short header (0x8b/0x6d, no reserved/kts+1 fields).

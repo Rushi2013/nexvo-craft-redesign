@@ -2055,6 +2055,12 @@ def guild_join_run(ctl, clan_id=None, tokens=None, verify_only=False, limit=0):
 
     def _one(a):
         set_log_ctx(ctl)          # is worker ke prints guild console me
+        # Agla bot login karne se pehle thoda gap (429 se bachne ke liye)
+        try:
+            import random as _rnd
+            time.sleep(_rnd.uniform(1.4, 2.8))
+        except Exception:
+            pass
         uid = str(a.get("uid") or "")
         reg = a.get("region") or "IND"
         tok = (tokens or {}).get(uid) or _token_cache_get(uid)[0]
@@ -2081,7 +2087,9 @@ def guild_join_run(ctl, clan_id=None, tokens=None, verify_only=False, limit=0):
     guild_name = ""
     first_jwt = None
     first_uid = None
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    # Ek waqt me ek login (sequential) + gap → Garena ka
+    # "token:grant HTTP 429 error_too_many_requests" isi burst se aata tha.
+    with ThreadPoolExecutor(max_workers=1) as ex:
         for fut in as_completed([ex.submit(_one, a) for a in todo]):
             r = fut.result()
             uid = str(r.get("uid") or "")

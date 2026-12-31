@@ -35,7 +35,8 @@ from protocol import (
     aes_enc,
     udp_dec, decode_header, strip_tea_pad, parse_player_sync,
     find_udp_server, _resolve_mask,
-    login, tcp_frame, tcp_heartbeat, tcp_auth_header, FrameReader, region_byte,
+    login, tcp_frame, tcp_heartbeat, tcp_auth_header, tcp_auth_header_online,
+    FrameReader, region_byte,
     resolve_host,
     parse_proto, _first, to_int, to_str,
     _fv, _fb, _fs,
@@ -438,10 +439,25 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
         # | kts+1(4) | len(4) | AES(jwt). kts+1 field zaroori hai.
         enc = aes_enc(s["jwt"].encode(), s["key"], s["iv"])
         kts = int(s["kts"])
-        auth = tcp_auth_header(s["acc_id"], s["region"], kts, enc)
+        if br_search:
+            # BR matchmaking: OnLine AUTH (22-byte header) — working farm
+            # ka exact format. Craftland ka 26-byte header yahan search ka
+            # response block kar deta hai.
+            auth = tcp_auth_header_online(s["acc_id"], s["region"], kts, enc)
+            ok(f"AUTH sent (OnLine · {len(auth)}B header · "
+               f"region {str(s['region']).upper()})")
+        else:
+            auth = tcp_auth_header(s["acc_id"], s["region"], kts, enc)
+            ok(f"AUTH sent ({len(auth)}B)")
         writer.write(auth); await writer.drain()
-        ok(f"AUTH sent ({len(auth)}B)")
         bt = asyncio.create_task(tcp_heartbeat(writer, stop, s, TCP_HEARTBEAT))
+        if br_search:
+            # Reference client AUTH ke turant baad ek keepalive bhejta hai.
+            try:
+                writer.write(bytes([0x02, region_byte(s["region"])]))
+                await writer.drain()
+            except Exception:
+                pass
 
         t0 = time.time()
         while time.time() - t0 < TCP_AUTH_WAIT:
