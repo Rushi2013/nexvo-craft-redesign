@@ -156,6 +156,49 @@ def native_scan(src, out):
             "clan_rpc": clan_rpc[:15], "login_rpc": login_rpc[:15],
             "hits": hits[:30], "big": [os.path.relpath(p, src) for _, p in big[:5]]}
 
+
+# ═══════════════════════════════════════════════════════════════════════
+#  Class-name scan: globalgamemanagers me Assembly-CSharp type names
+# ═══════════════════════════════════════════════════════════════════════
+TYPE_RE = re.compile(rb"\b[A-Z][A-Za-z0-9_]{5,48}\b")
+
+
+def class_scan(src, out):
+    """globalgamemanagers.* me Unity/C# class names → like/match/clan classes."""
+    names = Counter()
+    for p in iter_files(src):
+        low = p.lower()
+        if "globalgamemanagers" not in low and "resources.assets" not in low:
+            continue
+        data = read_bytes(p, 400 * 1024 * 1024)
+        if not data:
+            continue
+        for m in set(TYPE_RE.findall(data)):
+            try:
+                t = m.decode()
+            except Exception:
+                continue
+            if any(k in t for k in ("Controller", "Service", "Manager", "View",
+                                    "Handler", "Data", "Model", "Panel", "UI",
+                                    "Network", "Protocol", "Request", "Response")):
+                names[t] += 1
+    like = sorted([n for n in names if "like" in n.lower()], key=lambda n: -names[n])
+    match = sorted([n for n in names if "match" in n.lower()], key=lambda n: -names[n])
+    clan = sorted([n for n in names if "clan" in n.lower()], key=lambda n: -names[n])
+    net = sorted([n for n in names if any(k in n for k in ("Network", "Protocol",
+                                                           "Request", "Response",
+                                                           "Socket", "Packet"))],
+                 key=lambda n: -names[n])
+    with open(os.path.join(out, "native-classes.txt"), "w", encoding="utf-8") as f:
+        for title, lst in (("LIKE", like), ("MATCH", match), ("CLAN", clan),
+                           ("NETWORK/PROTO", net),
+                           ("ALL(top 600)", sorted(names, key=lambda n: -names[n]))):
+            f.write(f"\n## {title}\n")
+            for n in lst[:600]:
+                f.write(f"{n}\t{names[n]}\n")
+    return {"like": like[:30], "match": match[:30], "clan": clan[:15],
+            "net": net[:25]}
+
 def main():
     src = sys.argv[1] if len(sys.argv) > 1 else "."
     out = sys.argv[2] if len(sys.argv) > 2 else "docs/ff-apk"
@@ -280,6 +323,19 @@ def main():
         md.append("\n".join(f"* `{x}`" for x in nat.get(key, [])) or "_koi nahi_")
     md.append("\n### native keyword hits\n")
     md.append("\n".join(f"* `{h[:220]}`" for h in nat.get("hits", [])) or "_koi nahi_")
+
+    cls = {}
+    try:
+        cls = class_scan(src, out)
+    except Exception as exc:
+        print("class scan failed:", exc)
+
+    md.append("\n\n## Unity/C# class scan (globalgamemanagers)\n")
+    for title, key in (("LIKE classes", "like"), ("MATCH classes", "match"),
+                       ("CLAN classes", "clan"),
+                       ("NETWORK/PROTO classes", "net")):
+        md.append(f"\n### {title}\n")
+        md.append("\n".join(f"* `{x}`" for x in cls.get(key, [])) or "_koi nahi_")
 
     with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md))
