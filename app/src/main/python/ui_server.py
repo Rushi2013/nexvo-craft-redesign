@@ -2370,9 +2370,49 @@ def _like_payload(ctl) -> dict:
     return snap
 
 
+def _like_extra_accounts(limit: int = 0) -> list:
+    """Craftland + Guild pool ke accounts (progress wale) — guest level-1
+    accounts ke paas like quota nahi hota, inse likes asli me lagti hain."""
+    out, seen = [], set()
+    for _name in ("accounts.json", "accounts_guild.json"):
+        _p = os.path.join(DATA_DIR, _name)
+        if not os.path.exists(_p):
+            continue
+        try:
+            with open(_p, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            entries = normalize_account_entries(raw)
+        except Exception:
+            continue
+        for a in entries or []:
+            uid = str(a.get("uid") or "").strip()
+            pwd = str(a.get("password") or "")
+            if not uid or not pwd or uid in seen:
+                continue
+            seen.add(uid)
+            row = {"uid": uid, "password": pwd,
+                   "region": str(a.get("region") or "IND").upper()}
+            out.append(row)
+            if limit and len(out) >= limit:
+                return out
+    return out
+
+
 def _like_start(ctl, target_uid: str, likes, region: str = "IND",
-                concurrency=0):
+                concurrency=0, include_others=False):
     import like_engine as _le
+    extra = []
+    if include_others:
+        try:
+            extra = _like_extra_accounts(limit=int(likes or 0) or 0)
+        except Exception:
+            extra = []
+        try:
+            ctl.push_log(_logfmt.fmt(
+                "INFO", f"progress accounts pool se {len(extra)} IDs use honge "
+                        f"(like quota in accounts ke paas hota hai)"))
+        except Exception:
+            pass
 
     def _log(lvl, msg):
         try:
@@ -2385,7 +2425,7 @@ def _like_start(ctl, target_uid: str, likes, region: str = "IND",
     except Exception:
         conc = _le.CONCURRENCY
     ok_flag, msg = _le.start(ctl, target_uid, likes, region=region,
-                             concurrency=conc, log=_log)
+                             concurrency=conc, log=_log, extra=extra)
     return ok_flag, msg
 
 
@@ -2732,7 +2772,8 @@ class UIHandler(BaseHTTPRequestHandler):
             _n = body.get("likes") or body.get("count") or 0
             _okl, _msg = _like_start(CONTROLLER, _t, _n,
                                      region=body.get("region") or "IND",
-                                     concurrency=body.get("concurrency") or 0)
+                                     concurrency=body.get("concurrency") or 0,
+                                     include_others=bool(body.get("include_others")))
             self._send_json(200 if _okl else 409,
                             {"ok": _okl, "message": _msg,
                              "like": _like_payload(CONTROLLER)})

@@ -44,6 +44,8 @@ class LikeScreen(a: MainActivity) : Screen(a) {
         val body = UI.pageBody(c, p)
 
         body.addView(header())
+        body.addView(UI.gap(c, 12f))
+        body.addView(UI.sectionBar(c, p, Prefs.section) { mode -> a.switchSection(mode) })
 
         /* ---------- target UID ---------- */
         val tCard = UI.card(c, p)
@@ -129,6 +131,31 @@ class LikeScreen(a: MainActivity) : Screen(a) {
             "Ek account = ek like. Accounts kam hain to app pehle jeetne " +
             "accounts banane bolta hai (10 ke multiples).", 10.5f, p.muted))
         body.addView(sCard)
+        body.addView(UI.gap(c, 12f))
+
+        /* ---------- verification / pool ---------- */
+        val vCard = UI.card(c, p)
+        vCard.addView(UI.text(c, "LIKES VERIFY", 9.5f, p.muted, true))
+        vCard.addView(UI.gap(c, 8f))
+        val toggle = UI.row(c)
+        val tg = PillButton(c, p)
+        tg.setLabel(if (Prefs.likeUseOthers) "Progress Accounts: ON" else "Progress Accounts: OFF")
+        tg.setGlyph(if (Prefs.likeUseOthers) GlyphView.G.CHECK else GlyphView.G.STOP)
+        tg.setOnClickListener {
+            Prefs.likeUseOthers = !Prefs.likeUseOthers
+            tg.setLabel(if (Prefs.likeUseOthers) "Progress Accounts: ON" else "Progress Accounts: OFF")
+            tg.setGlyph(if (Prefs.likeUseOthers) GlyphView.G.CHECK else GlyphView.G.STOP)
+        }
+        toggle.addView(tg, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, c.dp(44f)))
+        vCard.addView(toggle)
+        vCard.addView(UI.gap(c, 6f))
+        vCard.addView(UI.text(c,
+            "ON rakho to Craftland/Guild pool ke purane (progress wale) accounts bhi " +
+            "likes bhejenge — inhi accounts ke paas like quota hota hai. " +
+            "Run ke baad log me asli counter dikhega: 2722 → 2732 (+10).",
+            10.5f, p.muted))
+        body.addView(vCard)
         body.addView(UI.gap(c, 12f))
 
         /* ---------- logs (is section ke apne) ---------- */
@@ -241,8 +268,14 @@ class LikeScreen(a: MainActivity) : Screen(a) {
         val need = o.optInt("need_accounts", 0)
         val target = o.optString("target_uid", "")
         if (target.isNotEmpty()) Prefs.likeTarget = target
+        val before = if (o.has("likes_before") && !o.isNull("likes_before")) o.optInt("likes_before") else -1
+        val after = if (o.has("likes_after") && !o.isNull("likes_after")) o.optInt("likes_after") else -1
+        val verified = o.optInt("verified", 0)
+        val counter = if (before >= 0 && after >= 0) " · profile " + Fmt.num(before) + "→" + Fmt.num(after)
+        else ""
+        val ver = if (verified > 0) " · VERIFIED +" + Fmt.num(verified) else ""
         progressLabel?.text = "Likes: " + Fmt.num(ok) + " / " + Fmt.num(req) +
-            " · fail " + Fmt.num(fail) +
+            " · fail " + Fmt.num(fail) + counter + ver +
             (if (need > 0) " · " + Fmt.num(need) + " accounts aur chahiye" else "")
         accountsLabel?.text = "Accounts: " + Fmt.num(accs)
         statusPill?.let {

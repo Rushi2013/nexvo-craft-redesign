@@ -44,6 +44,8 @@ class AccountsScreen(a: MainActivity) : Screen(a) {
         head.addView(countPill)
         body.addView(head)
         body.addView(UI.text(c, "Har account ko alag se start / stop karo", 11f, p.muted))
+        body.addView(UI.gap(c, 12f))
+        body.addView(UI.sectionBar(c, p, Prefs.section) { mode -> a.switchSection(mode) })
         body.addView(UI.gap(c, 14f))
 
         val tools = UI.row(c)

@@ -152,6 +152,50 @@ object UI {
         return body
     }
 
+    /** "SELECT SECTION" bar — Craftland / Guild Glory / Like Bots.
+     *  Har screen par available rehta hai, is liye user kabhi phans nahi sakta. */
+    fun sectionBar(c: Context, p: Palette, current: String,
+                   onPick: (String) -> Unit): View {
+        val card = LinearLayout(c)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = rounded(c, p.card, 16f, p.stroke, 1f)
+        card.setPadding(c.dp(10f), c.dp(10f), c.dp(10f), c.dp(10f))
+        val lbl = text(c, "SELECT SECTION", 9.5f, p.muted, true)
+        lbl.letterSpacing = 0.12f
+        card.addView(lbl)
+        card.addView(gap(c, 8f))
+        val row = row(c)
+        val modes = listOf("craftland" to "Craftland",
+                           "guild" to "Guild Glory",
+                           "like" to "Like Bots")
+        for ((i, m) in modes.withIndex()) {
+            val on = current == m.first
+            val box = LinearLayout(c)
+            box.orientation = LinearLayout.HORIZONTAL
+            box.gravity = Gravity.CENTER
+            box.background = if (on) grad(c, p.accent1, p.accent2, 14f)
+            else rounded(c, p.chip, 14f, p.stroke, 1f)
+            val g = GlyphView(c)
+            g.set(when (m.first) {
+                "guild" -> GlyphView.G.USERS
+                "like" -> GlyphView.G.BOLT
+                else -> GlyphView.G.HOME
+            }, if (on) p.onAccent else p.muted)
+            val gs = c.dp(15f)
+            g.layoutParams = LinearLayout.LayoutParams(gs, gs)
+            box.addView(g)
+            box.addView(text(c, " " + m.second, 10.5f, if (on) p.onAccent else p.text, true))
+            box.isClickable = true
+            box.setPadding(c.dp(10f), c.dp(11f), c.dp(10f), c.dp(11f))
+            box.setOnClickListener { if (!on) onPick(m.first) }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            if (i < modes.size - 1) lp.rightMargin = c.dp(6f)
+            row.addView(box, lp)
+        }
+        card.addView(row)
+        return card
+    }
+
     fun divider(c: Context, p: Palette): View {
         val v = View(c)
         v.setBackgroundColor(p.stroke)

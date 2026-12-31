@@ -2117,9 +2117,10 @@ def like_profile(jwt, target_uid, region=REGION, uid=None, proxy=None,
     reg = _canonical_login_region(region)
     cbase = _clan_base(reg, client_base)
     hdrs = _getlogin_headers(jwt, reg, uid=str(uid or ""), client_base=cbase)
-    bodies = [("f1", {1: tuid})]
-    if int(app_type or 0):
-        bodies.append(("f1+f2", {1: tuid, 2: int(app_type)}))
+    # Asli schema: CSLikeProfileReq { uint64 target_id = 1;
+    #                                string target_region = 2; }
+    reg_s = str(reg or REGION or "IND").upper()
+    bodies = [("f1+f2region", {1: tuid, 2: reg_s}), ("f1only", {1: tuid})]
     last = ""
     for ep in (endpoints or LIKE_ENDPOINTS):
         for tag, fields in bodies:
@@ -2188,6 +2189,85 @@ def profile_int_map(jwt, target_uid, region=REGION, uid=None, proxy=None,
     except Exception:
         return {}
     return flat
+
+
+def profile_likes(jwt, target_uid, region=REGION, uid=None, proxy=None,
+                  timeout=15, client_base=None):
+    """Target profile ka asli likes counter (basicinfo.liked = field 21).
+
+    Asli schema: PlayerPersonalShow { 1: basicinfo{ 21: liked } ... }
+    — likes ki asli ginti yahi hoti hai, is se hum like verify karte hain.
+    """
+    try:
+        tuid = int(str(target_uid).strip())
+    except Exception:
+        return None
+    reg = _canonical_login_region(region)
+    cbase = _clan_base(reg, client_base)
+    hdrs = _getlogin_headers(jwt, reg, uid=str(uid or ""), client_base=cbase)
+    try:
+        r = _post_with_rotation(cbase + "/GetPlayerPersonalShow",
+                                _serialize({1: tuid}), hdrs,
+                                proxy=proxy, timeout=timeout)
+    except Exception:
+        return None
+    if getattr(r, "status_code", 0) != 200:
+        return None
+    try:
+        tree = parse_proto(r.content or b"")
+    except Exception:
+        return None
+    basic = tree.get(1)
+    if isinstance(basic, list):
+        basic = basic[0] if basic else None
+    if isinstance(basic, (bytes, bytearray)):
+        try:
+            basic = parse_proto(bytes(basic))
+        except Exception:
+            basic = None
+    if not isinstance(basic, dict):
+        return None
+    v = basic.get(21)
+    if isinstance(v, list):
+        v = v[0] if v else None
+    try:
+        return int(v)
+    except Exception:
+        return None
+
+
+def get_liked_record(jwt, region=REGION, uid=None, proxy=None, timeout=15,
+                     client_base=None):
+    """Bot ne kise like kiya — `/GetLikedRecord` (verified proof)."""
+    reg = _canonical_login_region(region)
+    cbase = _clan_base(reg, client_base)
+    hdrs = _getlogin_headers(jwt, reg, uid=str(uid or ""), client_base=cbase)
+    try:
+        r = _post_with_rotation(cbase + "/GetLikedRecord", _serialize({}),
+                                hdrs, proxy=proxy, timeout=timeout)
+    except Exception:
+        return []
+    if getattr(r, "status_code", 0) != 200:
+        return []
+    try:
+        tree = parse_proto(r.content or b"")
+    except Exception:
+        return []
+    out = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            for k in node:
+                walk(node[k])
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+        elif isinstance(node, int) and not isinstance(node, bool):
+            if node > 10000:
+                out.append(int(node))
+
+    walk(tree)
+    return out
 
 
 def send_workshop_like(jwt, workshop_code, proxy=None, timeout=30):

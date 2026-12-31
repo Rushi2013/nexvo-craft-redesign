@@ -50,6 +50,11 @@ object Prefs {
 
     fun isLike(): Boolean = section == "like"
 
+    /** Like run me Craftland/Guild pool ke progress-wale accounts bhi use karo. */
+    var likeUseOthers: Boolean
+        get() = s()?.getBoolean("like_use_others", true) ?: true
+        set(v) { s()?.edit()?.putBoolean("like_use_others", v)?.apply() }
+
     /* ---------------- Like Bots (target UID + likes) ---------------- */
 
     var likeTarget: String

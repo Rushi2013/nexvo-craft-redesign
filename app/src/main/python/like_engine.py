@@ -62,6 +62,10 @@ STATE: dict = {
     "finished_at": 0.0,
     "last_error": "",
     "last_note": "",
+    "likes_before": None,
+    "likes_after": None,
+    "verified": 0,          # profile counter se confirm hua
+    "sent": 0,              # server ne 200 diya
     "per_account": {},       # uid -> "ok" | "fail: <reason>"
     "accounts_total": 0,
 }
@@ -140,11 +144,13 @@ def reset(target_uid: str = "", requested: int = 0, region: str = "IND") -> None
             "requested": int(requested or 0), "done": 0, "ok": 0, "fail": 0,
             "skipped": 0, "started_at": 0.0, "finished_at": 0.0,
             "last_error": "", "last_note": "", "per_account": {},
+            "likes_before": None, "likes_after": None,
+            "verified": 0, "sent": 0,
         })
 
 
 def start(controller, target_uid: str, likes: int, region: str = "IND",
-          concurrency: int = None, log=None) -> tuple[bool, str]:
+          concurrency: int = None, log=None, extra=None) -> tuple[bool, str]:
     """Like batch shuru karo. Return (ok, message)."""
     global _THREAD
     uid_t = str(target_uid or "").strip()
@@ -158,6 +164,13 @@ def start(controller, target_uid: str, likes: int, region: str = "IND",
         return False, "Kitne likes chahiye wo select karo (10/20/50…)"
     with controller.lock:
         accs = list(controller.accounts)
+    if extra:
+        _seen = {str(a.get("uid") or "") for a in accs}
+        for a in extra:
+            u = str(a.get("uid") or "")
+            if u and u not in _seen:
+                _seen.add(u)
+                accs.append(a)
     if not accs:
         return False, ("Like section me ek bhi account nahi — pehle accounts "
                        "generate karo (jitne likes, utne accounts)")
@@ -274,18 +287,37 @@ async def _like_one(acc: dict, target_uid: str, region: str) -> tuple[bool, str]
     return False, "like fail"
 
 
-async def _snapshot(acc: dict, target_uid: str, region: str) -> dict:
-    """Target profile ke integer fields (like-count discovery ke liye)."""
+async def _token_for(acc: dict, region: str) -> tuple:
+    """(jwt, region) — cache se, warna login karke (verify ke liye)."""
     uid = str(acc.get("uid") or "")
     jwt, tok_reg = cached_token(uid)
     reg = tok_reg or str(acc.get("region") or region or "IND").upper()
-    if not jwt:
-        return {}
+    if jwt:
+        return jwt, reg
     try:
-        return await asyncio.to_thread(protocol.profile_int_map, jwt,
-                                       target_uid, reg, uid)
+        s = await asyncio.to_thread(protocol.login, uid,
+                                    str(acc.get("password") or ""), reg)
     except Exception:
-        return {}
+        return "", reg
+    if not s:
+        return "", reg
+    jwt = str(s.get("jwt") or "")
+    reg = str(s.get("region") or reg)
+    if jwt:
+        put_token(uid, jwt, reg)
+    return jwt, reg
+
+
+async def _target_likes(acc: dict, target_uid: str, region: str):
+    """Target profile ka asli likes counter (basicinfo.liked)."""
+    jwt, reg = await _token_for(acc, region)
+    if not jwt:
+        return None
+    try:
+        return await asyncio.to_thread(protocol.profile_likes, jwt,
+                                       target_uid, reg, str(acc.get("uid") or ""))
+    except Exception:
+        return None
 
 
 def _log_diff(pre: dict, post: dict, log) -> None:
@@ -307,14 +339,29 @@ def _log_diff(pre: dict, post: dict, log) -> None:
 
 async def _run_with_verify(accs, target_uid: str, likes: int, region: str,
                           concurrency: int, log) -> None:
-    """Batch se pehle/baad target profile snapshot — likes verify karne ke liye."""
-    pre = await _snapshot(accs[0], target_uid, region) if accs else {}
-    if pre:
-        log("INFO", f"profile snapshot liya · {len(pre)} fields "
-                    f"(target {target_uid})")
+    """Batch se pehle/baad ASLI likes counter — sirf tab "likes aaye" bolna."""
+    before = await _target_likes(accs[0], target_uid, region) if accs else None
+    if before is None:
+        log("WARN", "target profile ka likes counter nahi mila · likes "
+                    "verify nahi ho payega (sirf server 200 count hoga)")
+    else:
+        _set(likes_before=before)
+        log("INFO", f"target {target_uid} ke likes abhi: {before}")
     await _run(accs, target_uid, likes, region, concurrency, log)
-    post = await _snapshot(accs[0], target_uid, region) if accs else {}
-    _log_diff(pre, post, log)
+    after = await _target_likes(accs[-1] if accs else {}, target_uid, region)
+    if before is not None and after is not None:
+        _set(likes_after=after, verified=max(0, after - before))
+        delta = after - before
+        if delta > 0:
+            log("READY", f"LIKES VERIFIED · {before} → {after} (+{delta})")
+        else:
+            log("ERROR", f"likes nahi badhe ({before} → {after}) · server ne "
+                         f"200 diya par profile me kuch nahi aaya — is account "
+                         f"pool me like quota nahi (guest level-1) ya match "
+                         f"context chahiye")
+            _set(last_error="likes profile me nahi aaye (server 200 only)")
+    elif after is not None:
+        _set(likes_after=after)
 
 
 async def _run(accs, target_uid: str, likes: int, region: str,
@@ -348,6 +395,7 @@ async def _run(accs, target_uid: str, likes: int, region: str,
                 STATE["done"] += 1
                 if ok:
                     STATE["ok"] += 1
+                    STATE["sent"] = STATE.get("sent", 0) + 1
                     STATE["per_account"][uid] = "ok"
                 else:
                     STATE["fail"] += 1

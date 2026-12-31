@@ -569,7 +569,7 @@ class MainActivity : Activity() {
             toast("Target ka in-game UID daalo (sirf digits)", false)
             return
         }
-        if (a_accounts() < likes) {
+        if (a_accounts() < likes && !Prefs.likeUseOthers) {
             toast("Accounts kam hain (" + Fmt.num(a_accounts()) + "/" + Fmt.num(likes) +
                 ") · pehle Generate dabao", false)
             return
@@ -579,6 +579,7 @@ class MainActivity : Activity() {
         body.put("likes", likes)
         body.put("region", Prefs.region)
         body.put("mode", "like")
+        body.put("include_others", Prefs.likeUseOthers)
         Prefs.likeTarget = t
         Prefs.likeCount = likes
         toast("Likes ja rahe hain · target " + t, true)

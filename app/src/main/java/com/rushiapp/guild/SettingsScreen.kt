@@ -25,6 +25,8 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
 
         body.addView(UI.text(c, "Settings", 22f, p.text, true))
         body.addView(UI.text(c, "Theme, permissions aur app info", 11f, p.muted))
+        body.addView(UI.gap(c, 12f))
+        body.addView(UI.sectionBar(c, p, Prefs.section) { mode -> a.switchSection(mode) })
         body.addView(UI.gap(c, 14f))
 
         /* theme card */

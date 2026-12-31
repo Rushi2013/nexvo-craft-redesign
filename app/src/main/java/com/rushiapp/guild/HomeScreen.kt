@@ -119,53 +119,9 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         return head
     }
 
-    /** Header ka "Select Section" — Craftland / Guild Glory. */
-    private fun sectionSwitch(): View {
-        val c = a
-        val card = LinearLayout(c)
-        card.orientation = LinearLayout.VERTICAL
-        card.background = UI.rounded(c, p.card, 16f, p.stroke, 1f)
-        card.setPadding(c.dp(10f), c.dp(10f), c.dp(10f), c.dp(10f))
-
-        val lbl = UI.text(c, "SELECT SECTION", 9.5f, p.muted, true)
-        lbl.letterSpacing = 0.12f
-        card.addView(lbl)
-        card.addView(UI.gap(c, 8f))
-
-        val row = UI.row(c)
-        val modes = listOf("craftland" to "Craftland",
-                           "guild" to "Guild Glory",
-                           "like" to "Like Bots")
-        for ((i, m) in modes.withIndex()) {
-            val on = Prefs.section == m.first
-            val box = LinearLayout(c)
-            box.orientation = LinearLayout.HORIZONTAL
-            box.gravity = Gravity.CENTER
-            box.background = if (on) UI.grad(c, p.accent1, p.accent2, 14f)
-            else UI.rounded(c, p.chip, 14f, p.stroke, 1f)
-            val g = GlyphView(c)
-            g.set(when (m.first) {
-                "guild" -> GlyphView.G.USERS
-                "like" -> GlyphView.G.BOLT
-                else -> GlyphView.G.HOME
-            }, if (on) p.onAccent else p.muted)
-            val gs = c.dp(15f)
-            g.layoutParams = LinearLayout.LayoutParams(gs, gs)
-            box.addView(g)
-            val t = UI.text(c, " " + m.second, 10.5f, if (on) p.onAccent else p.text, true)
-            box.addView(t)
-            box.isClickable = true
-            box.setPadding(c.dp(10f), c.dp(11f), c.dp(10f), c.dp(11f))
-            box.setOnClickListener {
-                if (m.first != Prefs.section) a.switchSection(m.first)
-            }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            if (i < modes.size - 1) lp.rightMargin = c.dp(6f)
-            row.addView(box, lp)
-        }
-        card.addView(row)
-        return card
-    }
+    /** Header ka "Select Section" — Craftland / Guild Glory / Like Bots. */
+    private fun sectionSwitch(): View =
+        UI.sectionBar(a, p, Prefs.section) { mode -> a.switchSection(mode) }
 
     private fun iconBtn(g: GlyphView.G, onClick: () -> Unit): FrameLayout {
         val c = a
