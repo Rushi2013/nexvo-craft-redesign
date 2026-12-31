@@ -1328,17 +1328,14 @@ class LauncherController:
                 return False, ("Groups nahi ban paye — har group me 2-4 same-region "
                                "accounts chahiye.")
 
-            # ── GUILD JOIN GATE ────────────────────────────────────────
-            # User rule: jab tak bots guild me join na ho, Start na khule.
-            if guild_uid and not bool(cfg.get("allow_unjoined")):
-                prog = guild_join_progress(self)
-                if prog["total"] and not prog["all_joined"]:
-                    return False, (
-                        f"Guild join pending · {prog['joined']}/{prog['total']} bots joined"
-                        f" ({prog['pending']} approval pending, {prog['failed']} fail,"
-                        f" {prog['none']} abhi bheja nahi). Pehle 'Guild Join' dabao aur"
-                        f" leader se approve karwao — sab joined hote hi Start khul jayega."
-                    )
+            # Start kabhi block nahi hota — join progress sirf info hai.
+            if guild_uid:
+                _prog = guild_join_progress(self)
+                if _prog["total"] and not _prog["all_joined"]:
+                    self.push_log(_logfmt.fmt(
+                        "WARN", f"Guild join {_prog['joined']}/{_prog['total']} verified"
+                                f" · baaki {_prog['pending']} pending / {_prog['failed']} fail"
+                                f" · match phir bhi start ho raha hai"))
 
             active_uids = {str(m["uid"]) for sq in squads for m in sq["members"]}
             for a in self.accounts:
@@ -1865,6 +1862,24 @@ def _gen_state(mode="craftland"):
     return st
 
 
+_TOKEN_CACHE = {}          # uid -> (jwt, region, ts)
+
+
+def _token_cache_get(uid):
+    v = _TOKEN_CACHE.get(str(uid))
+    if not v:
+        return None, None
+    jwt, reg, ts = v
+    if not jwt or (time.time() - ts) > 1800:
+        return None, None
+    return jwt, reg
+
+
+def _token_cache_put(uid, jwt, region):
+    if jwt:
+        _TOKEN_CACHE[str(uid)] = (str(jwt), str(region or "IND"), time.time())
+
+
 def guild_join_progress(ctl):
     """Kitne bots guild me join ho gaye — Start gate isi par chalta hai."""
     try:
@@ -1964,20 +1979,53 @@ def guild_join_run(ctl, clan_id=None, tokens=None, verify_only=False, limit=0):
                      f" · Start unlocked"))
         return prog
 
+    # ── guild ka naam (cards/status ke liye) — ek baar resolve karo ────
+    clan_name = str(_ge.STATE.get("guild_name") or "")
+    if not clan_name:
+        a0 = accs[0]
+        uid0 = str(a0.get("uid") or "")
+        reg0 = a0.get("region") or "IND"
+        jwt0 = (tokens or {}).get(uid0) or _token_cache_get(uid0)[0]
+        if not jwt0:
+            try:
+                _s0 = _proto.login(uid0, str(a0.get("password") or ""), reg0)
+                if _s0:
+                    jwt0 = _s0.get("jwt")
+                    reg0 = _s0.get("region") or reg0
+                    _token_cache_put(uid0, jwt0, reg0)
+            except Exception:
+                jwt0 = None
+        if jwt0:
+            try:
+                clan_name = _proto.clan_info_name(jwt0, clan, region=reg0,
+                                                  uid=uid0) or ""
+            except Exception:
+                clan_name = ""
+            if clan_name:
+                _ge.STATE["guild_name"] = clan_name
+                ctl.push_log(_logfmt.fmt("INFO", f"Guild {clan} ka naam · {clan_name}"))
+
     ctl.push_log(_logfmt.fmt(
-        "SYNC", f"Guild {clan} join shuru · {len(todo)} bot"
-                f"{' (verify only)' if verify_only else ''}"))
+        "SYNC", f"Guild {clan}{' · ' + clan_name if clan_name else ''} join shuru"
+                f" · {len(todo)} bot{' (verify only)' if verify_only else ''}"))
 
     def _one(a):
         uid = str(a.get("uid") or "")
+        reg = a.get("region") or "IND"
+        tok = (tokens or {}).get(uid) or _token_cache_get(uid)[0]
         try:
-            return _proto.join_clan(
+            res = _proto.join_clan(
                 uid, str(a.get("password") or ""), clan,
-                region=a.get("region") or "IND",
+                region=reg,
                 verify=True,
-                token=(tokens or {}).get(uid),
+                token=tok,
                 acc_id=a.get("account_id"),
+                send_request=not verify_only,
+                clan_name=clan_name,
             )
+            if res.get("_jwt"):
+                _token_cache_put(uid, res["_jwt"], res.get("region") or reg)
+            return res
         except Exception as exc:
             return {"uid": uid, "state": "failed", "code": 0,
                     "reason": str(exc)[:80], "nickname": "", "acc_id": ""}
@@ -2001,8 +2049,10 @@ def guild_join_run(ctl, clan_id=None, tokens=None, verify_only=False, limit=0):
                 nick_by_uid[uid] = r["nickname"]
             if r.get("acc_id"):
                 st["ingame_uid"] = r["acc_id"]
-            if r.get("_jwt") and not first_jwt and r["state"] == "joined":
+            if r.get("_jwt") and not first_jwt:
                 first_jwt, first_uid = r["_jwt"], uid
+            if r.get("state") == "verify":      # request nahi bheji thi
+                r["state"] = "failed"
             if r["state"] == "joined":
                 joined += 1
             elif r["state"] == "requested":
@@ -2023,13 +2073,13 @@ def guild_join_run(ctl, clan_id=None, tokens=None, verify_only=False, limit=0):
                 uid=first_uid) or ""
         except Exception:
             guild_name = ""
+    if not guild_name:
+        guild_name = str(_ge.STATE.get("guild_name") or "")
     if guild_name:
         _ge.STATE["guild_name"] = guild_name
-        stats2 = _ge.snapshot().get("accounts", {})
         for a in accs:
             uid = str(a.get("uid") or "")
-            if str((stats2.get(uid) or {}).get("guild_state")) == "joined":
-                _ge.set_status(uid, "offline")["guild_name"] = guild_name
+            _ge.set_status(uid, "offline")["guild_name"] = guild_name
 
     prog = guild_join_progress(ctl)
     ctl.push_log(_logfmt.fmt(
@@ -2068,6 +2118,8 @@ def _guild_auto_join(ctl, created):
             tok = str(a.get("token") or "").strip()
             if uid and tok:
                 tokens[uid] = tok
+        for uid, tok in tokens.items():
+            _token_cache_put(uid, tok, "")
         guild_join_run(ctl, guild_uid, tokens=tokens)
     except Exception:
         pass

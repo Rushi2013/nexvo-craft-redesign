@@ -119,7 +119,13 @@ def _parse_map_code(code: str):
         "#FREEFIRE<36>"                               → Craftland
         "#FREEFIRE<36>/1"                             → Craftland
     """
-    code = (code or "").strip()
+    code = str(code or "").strip()
+    if not code:
+        return None, False
+    # Copy-paste me brackets/quotes/parens aa jate hain:
+    #   "(#FREEFIRE<36>)" / '["<6-char>"]' / "<#FREEFIRE…/1>"  → saaf karo
+    for _ch in "()[]{}<>\"'`|,;: ":
+        code = code.replace(_ch, "")
     if not code:
         return None, False
 
@@ -1479,6 +1485,9 @@ def _region_retryable(exc):
                                "LOCK_MISMATCH"))
 
 
+_GRANT_WARN = {}
+
+
 def login(uid, pwd, region=None, proxy=None):
     """Proxy failsafe wrapper: proxy se login fail ho toh ek baar direct
     (bina proxy) try hota hai. Instabox/VPS par proxy port block ho toh
@@ -1512,7 +1521,12 @@ def _login_once(uid, pwd, region=None, proxy=None):
     except Exception as e1:
         try:
             oid, at = _oauth(uid, pwd, proxy=proxy)
-            warn(f"token:grant fail → OAuth fallback chala ({e1})")
+            # 429 spam mat karo — per UID 5 minute me ek hi line
+            _now = time.time()
+            _last = _GRANT_WARN.get(str(uid), 0.0)
+            if _now - _last > 300.0:
+                _GRANT_WARN[str(uid)] = _now
+                warn(f"token:grant 429 → OAuth fallback se login hua ({str(e1)[:80]})")
         except Exception as e2:
             raise RuntimeError(f"{e2} | grant: {e1}")
 
@@ -1604,6 +1618,46 @@ def _proto_scan(buf, depth=0, varints=None, strings=None):
 _RESP_OFFSETS = (0, 4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 64, 96, 128)
 
 
+def _raw_has_int(raw, value):
+    """Raw response me value (clan id / uid) kisi bhi encoding me hai kya.
+
+    Protobuf field ka offset/encoding badalta rehta hai, isliye seedha bytes
+    me dhoondte hain: ASCII digits, varint, aur little-endian fixed64.
+    """
+    if not raw:
+        return False
+    try:
+        v = int(str(value).strip())
+    except Exception:
+        return False
+    if v <= 0:
+        return False
+    try:
+        if str(v).encode() in raw:
+            return True
+    except Exception:
+        pass
+    try:
+        if _wv(v) in raw:
+            return True
+    except Exception:
+        pass
+    try:
+        import struct as _struct
+        if _struct.pack("<Q", v) in raw:
+            return True
+        if _struct.pack("<Q", v) in raw:
+            return True
+    except Exception:
+        pass
+    try:
+        if _struct.pack(">Q", v) in raw:
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _best_scan(raw):
     """Client-base response scan — header offset har response me alag hota hai.
 
@@ -1688,11 +1742,12 @@ def search_clan_id(jwt, name, region=REGION, uid=None, client_base=None,
 
 
 def clan_member_check(jwt, player_uid, clan_id, region=REGION,
-                      client_base=None, proxy=None, timeout=15):
+                      client_base=None, proxy=None, timeout=15, clan_name=""):
     """Profile se verify: player us clan me hai ya nahi.
 
-    /GetPlayerPersonalShow ke jawab me `clanbasicinfo` hota hai jisme clan id
-    aati hai — wahi id profile ke andar milti hai to member maan lete hain.
+    Do source: apna profile (`GetPlayerPersonalShow` → clanbasicinfo) aur
+    `GetClanMembers` (member list me apni uid). Response ka offset/encoding
+    fix nahi hota, isliye raw bytes me clan id / uid / clan-name dhoondte hain.
     """
     reg = _canonical_login_region(region)
     cbase = _clan_base(reg, client_base)
@@ -1703,32 +1758,36 @@ def clan_member_check(jwt, player_uid, clan_id, region=REGION,
         return False, "uid/clan id numeric nahi"
     hdrs = _getlogin_headers(jwt, reg, uid=str(player_uid), client_base=cbase)
     diag = []
-    # 1) apna profile — clanbasicinfo me clan id
+    name_b = (str(clan_name).strip().encode("utf-8")
+              if str(clan_name or "").strip() else b"")
+
+    # 1) apna profile
     try:
-        r = _post_with_rotation(cbase + "/GetPlayerPersonalShow", _serialize({1: puid}),
-                               hdrs, proxy=proxy, timeout=timeout)
+        r = _post_with_rotation(cbase + "/GetPlayerPersonalShow",
+                               _serialize({1: puid}), hdrs,
+                               proxy=proxy, timeout=timeout)
+        body = r.content or b""
+        diag.append(f"profile HTTP {r.status_code} {len(body)}B")
         if r.status_code == 200:
-            varints, strings = _best_scan(r.content or b"")
-            diag.append(f"profile {len(varints)}v/{len(strings)}s")
-            if cid in varints or str(cid) in strings:
-                return True, "profile clanbasicinfo"
-        else:
-            diag.append(f"profile HTTP {r.status_code}")
+            if _raw_has_int(body, cid):
+                return True, "profile clan id"
+            if name_b and name_b in body:
+                return True, f"profile clan name {clan_name}"
     except Exception as exc:
         diag.append(f"profile err {str(exc)[:24]}")
-    # 2) clan members list — bot apni uid ke saath dikhe
+
+    # 2) clan members list — apni uid member list me
     try:
-        r = _post_with_rotation(cbase + "/GetClanMembers", _serialize({1: cid}),
-                               hdrs, proxy=proxy, timeout=timeout)
-        if r.status_code == 200:
-            varints, strings = _best_scan(r.content or b"")
-            diag.append(f"members {len(varints)}v/{len(strings)}s")
-            if puid in varints or str(player_uid) in strings:
-                return True, "clan members list"
-        else:
-            diag.append(f"members HTTP {r.status_code}")
+        r2 = _post_with_rotation(cbase + "/GetClanMembers",
+                                _serialize({1: cid}), hdrs,
+                                proxy=proxy, timeout=timeout)
+        body2 = r2.content or b""
+        diag.append(f"members HTTP {r2.status_code} {len(body2)}B")
+        if r2.status_code == 200 and _raw_has_int(body2, puid):
+            return True, "clan members list"
     except Exception as exc:
         diag.append(f"members err {str(exc)[:24]}")
+
     return False, ("not in clan · " + " · ".join(diag)) if diag else "not in clan"
 
 
@@ -1758,7 +1817,7 @@ def clan_info_name(jwt, clan_id, region=REGION, uid=None, client_base=None,
 
 
 def join_clan(uid, pwd, clan_id, region=None, proxy=None, verify=True,
-              token=None, acc_id=None):
+              token=None, acc_id=None, send_request=True, clan_name=""):
     """Poora guild join step: (login) → RequestJoinClan → membership check.
 
     `token` diya ho to login skip (generation ke turant baad wahi JWT use hota
@@ -1797,14 +1856,18 @@ def join_clan(uid, pwd, clan_id, region=None, proxy=None, verify=True,
     except Exception:
         out["reason"] = f"guild UID numeric nahi: {clan_id!r}"
         return out
-    try:
-        code, reason, blen = request_join_clan(jwt, cid, region=reg or REGION,
-                                               uid=str(uid), proxy=proxy)
-    except Exception as exc:
-        out["reason"] = f"request: {str(exc)[:70]}"
-        return out
+    code, reason, blen = 0, "", 0
+    if send_request:
+        try:
+            code, reason, blen = request_join_clan(jwt, cid, region=reg or REGION,
+                                                   uid=str(uid), proxy=proxy)
+        except Exception as exc:
+            out["reason"] = f"request: {str(exc)[:70]}"
+            return out
     out["code"], out["reason"] = code, reason
-    if code == 200:
+    if not send_request:
+        out["state"] = "verify"
+    elif code == 200:
         out["state"] = "requested"
     elif reason in ("BR_CLAN_ALREADY_IN_OTHER_CLAN", "BR_CLAN_ALREADY_IN_CLAN",
                     "BR_CLAN_SAME_CLAN_REQUEST"):
@@ -1826,10 +1889,12 @@ def join_clan(uid, pwd, clan_id, region=None, proxy=None, verify=True,
         except Exception:
             pass
     out["_jwt"] = jwt
+    out["region"] = reg or REGION
     if verify:
         try:
             member, why = clan_member_check(jwt, uid, cid,
-                                            region=reg or REGION, proxy=proxy)
+                                            region=reg or REGION, proxy=proxy,
+                                            clan_name=clan_name)
             if member:
                 out["state"] = "joined"
                 out["reason"] = why

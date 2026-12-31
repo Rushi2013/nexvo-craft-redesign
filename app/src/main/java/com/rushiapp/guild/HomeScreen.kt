@@ -789,11 +789,6 @@ class HomeScreen(a: MainActivity) : Screen(a) {
 
     /** BR Ranked / BR Classic button — mode ke saath guild run start. */
     private fun startGuild(mode: String) {
-        if (!guildAllJoined) {
-            a.toast("Pehle bots guild me join karwao — 'Guild Join' dabao, " +
-                "phir leader approval ke baad 'Verify Join'", false)
-            return
-        }
         Prefs.guildMode = mode
         runGuild(mode)
     }
@@ -1009,23 +1004,27 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         val jPending = gj?.optInt("pending", 0) ?: 0
         val jFail = gj?.optInt("failed", 0) ?: 0
         guildAllJoined = (gj?.optBoolean("all_joined", false) == true) && jTotal > 0
+        val gname = g?.optString("guild_name", "").orEmpty()
         guildJoinTxt?.text = if (jTotal == 0)
             "Guild join 0/0 · pehle bots generate karo"
         else if (guildAllJoined)
-            "✅ All " + jJoined + "/" + jTotal + " bots guild me joined · Start unlocked"
+            "✅ All " + jJoined + "/" + jTotal + " bots guild me joined" +
+                (if (gname.isNotBlank()) " · " + gname else "")
         else
-            "Guild join " + jJoined + "/" + jTotal +
-                (if (jPending > 0) " · " + jPending + " approval pending" else "") +
-                (if (jFail > 0) " · " + jFail + " fail" else "") +
-                " · Start locked"
+            "Guild join " + jJoined + "/" + jTotal + " verified" +
+                (if (gname.isNotBlank()) " · " + gname else "") +
+                (if (jPending > 0) " · " + jPending + " request bheji" else "") +
+                (if (jFail > 0) " · " + jFail + " verify nahi hua" else "") +
+                " · 'Verify Join' dabao (auto guild hai to seedha join dikhega)"
         guildJoinTxt?.setTextColor(
             if (guildAllJoined) p.green else if (jTotal > 0) p.accent1 else p.dim
         )
-        for (btn in listOf(guildRankedBtn, guildClassicBtn)) {
-            val b = btn ?: continue
-            b.alpha = if (guildAllJoined || running) 1f else 0.45f
-        }
+        // Start buttons hamesha enabled — join verify ho ya na ho khel sakte hain
+        guildRankedBtn?.alpha = 1f
+        guildClassicBtn?.alpha = 1f
         guildInfo?.text = "Guild " + (if (gd.isBlank()) "-" else gd) +
+            (if (g?.optString("guild_name", "").orEmpty().isNotBlank())
+                " (" + g?.optString("guild_name", "").orEmpty() + ")" else "") +
             " · " + (g?.optString("mode_label", "").orEmpty().ifBlank {
                 if (Prefs.guildMode == "BR_CLASSIC") "BR Classic" else "BR Ranked"
             }) +
