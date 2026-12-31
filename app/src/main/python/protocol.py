@@ -153,6 +153,41 @@ def _parse_map_code(code: str):
 # Public alias so main.py can inspect/verify map codes without touching privates.
 parse_map_code = _parse_map_code
 
+# MATCH-START ticket ke andar mode enum (inner message field 1).
+# Captured payload me value 1 = BR Ranked tha; classic/cs ke liye 2/3.
+MATCH_MODE_ENUM = {"BR_RANK": 1, "BR_CLASSIC": 2, "CS_RANK": 3, "RANK": 1, "CLASSIC": 2}
+
+
+def set_match_mode(data: bytes, mode) -> bytes:
+    """MATCH-START ticket ka mode field set karo (byte-level, length same).
+
+    Structure: 08 33  12 <len>  08 <mode>  12 06 <map code> …
+    Sirf `<mode>` byte badalta hai, isliye message valid protobuf rehta hai.
+    """
+    if not data:
+        return data
+    try:
+        val = int(mode) if not isinstance(mode, str) else MATCH_MODE_ENUM.get(
+            mode.strip().upper(), 1)
+    except Exception:
+        val = 1
+    if val <= 0 or val > 120:
+        return data
+    buf = bytearray(data)
+    try:
+        # top level: field 1 varint, phir field 2 (inner message)
+        if len(buf) > 8 and buf[0] == 0x08 and buf[2] == 0x12:
+            i = 3
+            while buf[i] & 0x80:
+                i += 1
+            inner = i + 1
+            if buf[inner] == 0x08 and buf[inner + 1] < 0x80:
+                buf[inner + 1] = val
+                return bytes(buf)
+    except Exception:
+        return data
+    return data
+
 
 def build_match_start(map_code: str = "") -> bytes:
     """Build the MATCH-START plaintext for the given map code.

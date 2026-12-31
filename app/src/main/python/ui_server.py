@@ -213,6 +213,22 @@ class ReusableThreadingHTTPServer(ThreadingHTTPServer):
     request_queue_size = 256
 
 
+_LOG_CTX = threading.local()
+
+
+def set_log_ctx(controller):
+    """Is thread ka stdout is controller ke console me jaye."""
+    try:
+        _LOG_CTX.ctl = controller
+    except Exception:
+        pass
+
+
+def _log_target(default):
+    ctl = getattr(_LOG_CTX, "ctl", None)
+    return ctl if ctl is not None else default
+
+
 class LogCapture(io.TextIOBase):
     def __init__(self, orig_stream, controller):
         self.orig = orig_stream
@@ -232,7 +248,8 @@ class LogCapture(io.TextIOBase):
                 line, self._buf = self._buf.split("\n", 1)
                 line = line.rstrip("\r")
                 if line.strip():
-                    self.controller.push_log(line)
+                    # guild ka print guild console me, craftland ka craftland me
+                    _log_target(self.controller).push_log(line)
         return len(s)
 
     def flush(self):
@@ -1300,7 +1317,7 @@ class LauncherController:
         except Exception:
             rejoin_delay = 5.0
         selected_uids = set(cfg.get("selected_uids") or [])
-        _mode = str(cfg.get("mode") or "BR_RANK").strip().upper()
+        _mode = str(cfg.get("br_mode") or cfg.get("mode") or "BR_RANK").strip().upper()
         if _mode not in ("BR_RANK", "BR_CLASSIC", "CS_RANK"):
             _mode = "BR_RANK"
         auto_join = bool(cfg.get("auto_join", True))
@@ -1309,6 +1326,14 @@ class LauncherController:
         req_region = str(cfg.get("region") or "").strip().upper()
         if req_region in ("ALL", "*", "ALL SERVER", "ALL SERVERS"):
             req_region = ""
+        # Sirf ek section chale — craftland runner band karo
+        try:
+            if CONTROLLER.running:
+                CONTROLLER.stop()
+                self.push_log(_logfmt.fmt(
+                    "INFO", "Craftland section stop kiya · ek waqt me ek hi section"))
+        except Exception:
+            pass
 
         with self.lock:
             if self.running:
@@ -1365,6 +1390,8 @@ class LauncherController:
                                  max_squads=max_squads, max_matches=max_matches,
                                  mode=_mode, auto_join=auto_join,
                                  glory_boost=glory_boost)
+
+        set_log_ctx(self)
 
         def _log(level, msg):
             # reference console dedupe: same level|message ek run me ek hi baar
@@ -1540,7 +1567,6 @@ class LauncherController:
                     "status": status,
                     "joined": a.get("joined", 0),
                     "ingame_name": a.get("ingame_name", "") or g.get("ingame_name", ""),
-                    "ingame_uid": a.get("ingame_uid", ""),
                     "honour_score": (a.get("honour_score")
                                      if a.get("honour_score") is not None
                                      else g.get("honour_score")),
@@ -1561,6 +1587,14 @@ class LauncherController:
     def start(self, cfg: dict):
         if self.mode == "guild":
             return self._start_guild(cfg)
+        # Sirf ek section chale — guild runner band karo
+        try:
+            if GUILD_CONTROLLER.running:
+                GUILD_CONTROLLER.stop()
+                self.push_log("[i] Guild Glory section stop kiya · "
+                              "ek waqt me ek hi section chalta hai")
+        except Exception:
+            pass
         with self.lock:
             if self.running:
                 return False, "Launcher is already running."
@@ -2010,6 +2044,7 @@ def guild_join_run(ctl, clan_id=None, tokens=None, verify_only=False, limit=0):
                 f" · {len(todo)} bot{' (verify only)' if verify_only else ''}"))
 
     def _one(a):
+        set_log_ctx(ctl)          # is worker ke prints guild console me
         uid = str(a.get("uid") or "")
         reg = a.get("region") or "IND"
         tok = (tokens or {}).get(uid) or _token_cache_get(uid)[0]
@@ -2288,6 +2323,8 @@ def resolve_mode(parsed, body=None):
         mode = ""
     if not mode and isinstance(body, dict):
         mode = str(body.get("mode") or "").strip().lower()
+        if mode in ("br_rank", "br_classic", "cs_rank", "br", "classic", "rank"):
+            mode = ""      # ye BR mode hai, section mode nahi
     if not mode:
         if re.match(r"^/(?:api/)?(?:g|guild)(?:/|$)", parsed.path or ""):
             mode = "guild"

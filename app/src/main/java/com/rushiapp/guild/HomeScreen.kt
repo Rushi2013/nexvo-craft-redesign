@@ -867,7 +867,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         val body = JSONObject()
         try {
             body.put("guild_uid", guildUid)
-            body.put("mode", modeSel)
+            body.put("br_mode", modeSel)   // section mode nahi — BR mode
             body.put("auto_join", true)
             body.put("glory_boost", true)
             body.put("squad_size", 4)
