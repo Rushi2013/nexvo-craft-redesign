@@ -25,6 +25,7 @@ Glory model (`glory_boost` ON by default — "1000 Glory per 10 minutes"):
 import asyncio
 import json
 import os
+import random
 import time
 
 import protocol
@@ -321,7 +322,7 @@ async def _sleep_or_stop(delay, stop):
         return True
 
 
-async def _run_account(*, acc, group_no, total, raw_match_start, raw_match_fallback,
+async def _run_account(*, acc, group_no, total,
                        lifetime,
                        rejoin_delay, stop, sem, max_matches, guild_uid,
                        auto_join, glory_boost, mode_label, log):
@@ -344,10 +345,8 @@ async def _run_account(*, acc, group_no, total, raw_match_start, raw_match_fallb
 
     set_status(uid, "team")
     fail_streak = 0
-    _ticket = raw_match_start
-    _ticket_idx = 0
-    _tickets_all = [raw_match_start] + ([raw_match_fallback] if raw_match_fallback else [])
-    _tried_fallback = False
+    # Guild Glory me sirf REAL BR matchmaking (search packet) — Craftland
+    # custom-room ticket yahan bilkul use nahi hota.
 
     while not stop.is_set():
         with _lock():
@@ -361,7 +360,7 @@ async def _run_account(*, acc, group_no, total, raw_match_start, raw_match_fallb
             set_status(uid, "online", last_log="login")
             try:
                 match = await bulk_app.phase2_send_and_wait(
-                    uid, pwd, _ticket, region,
+                    uid, pwd, None, region,
                     br_search=protocol.br_search_payload(region or "IND"),
                     search_wait=SEARCH_WAIT)
             except Exception as exc:
@@ -369,21 +368,16 @@ async def _run_account(*, acc, group_no, total, raw_match_start, raw_match_fallb
                 log("ERROR", f"{tag} login exception · {str(exc)[:100]}")
 
             if not match:
-                if _ticket_idx + 1 < len(_tickets_all) and not _tried_fallback:
-                    _ticket_idx += 1
-                    _tried_fallback = True
-                    _ticket = _tickets_all[_ticket_idx]
-                    _ks = protocol.ticket_summary(_ticket)
-                    log("WARN", f"Group {group_no} · matchmaking ticket se match nahi "
-                                f"mila · {'custom-room ' + (_ks.get('map') or 'Q07D64') + ' ticket par fallback'}"
-                                f" (proven ticket)")
                 fail_streak += 1
                 _bump("matches_failed")
                 with _lock():
                     st["matches_failed"] = st.get("matches_failed", 0) + 1
                 backoff = min(5.0 * (2 ** min(fail_streak - 1, 3)), 60.0)
-                set_status(uid, "offline", last_log="login incomplete")
-                log("WARN", f"Group {group_no} skipped · Login incomplete")
+                st["_last_reason"] = str(st.get("last_reason") or "")
+                set_status(uid, "offline", last_log="match nahi mila")
+                log("WARN", f"Group {group_no} · BR search se match nahi mila "
+                            f"(server ne {int(SEARCH_WAIT)}s me match response "
+                            f"nahi diya) · {int(backoff)}s baad naya search")
                 if not await _sleep_or_stop(backoff, stop):
                     return
                 continue
@@ -564,64 +558,31 @@ async def run_guild(accounts, *, guild_uid="", squad_size=SQUAD_SIZE,
     if len(squads) > MAX_SQUADS:
         log("INFO", f"Capped launch to maximum {MAX_SQUADS} active squads")
 
-    # Mode → match-start input.
-    #   BR Ranked  : ranked map (fixed Bermuda Q07D64 = default captured template)
-    #   BR Classic : user ka BR map code (classic me map choice free hota hai)
-    _map_arg = ""
+    # Guild Glory = sirf real BR matchmaking.
+    # Craftland / custom-room (6-char map, 1v1 One Tap) ka koi ticket yahan
+    # nahi banta — BR Ranked aur BR Classic dono server ke asli BR queue se
+    # match lete hain (search packet, outer field1 = 1).
     if mode == "BR_CLASSIC":
-        _map_arg = str(classic_map or "").strip()
-        try:
-            _mid, _iscraft = protocol.parse_map_code(_map_arg) if _map_arg else (None, False)
-            if _mid and not _iscraft and len(_mid) == 6:
-                _map_arg = _mid
-            else:
-                _map_arg = ""
-        except Exception:
-            _map_arg = ""
-        log("INFO", f"BR Classic · map {_map_arg or 'Q07D64 (default Bermuda)'}"
-                    f" · classic me map choice free hota hai")
+        log("INFO", "BR Classic · normal Battle Royale matchmaking "
+                    "(Craftland/custom room OFF)")
     else:
-        log("INFO", "BR Ranked · ranked map Q07D64 · Honor risk mode")
-    base_ticket = bulk_app.phase1_build_match_start(_map_arg)
-    tickets = []
-    try:
-        _mv = protocol.MATCH_MODE_ENUM.get(mode, 1)
-        # 1) Asli matchmaking attempt — ticket se custom-room (6-char) map hata do.
-        #    Warna bots seedha us room me chale jate hain (jaise "1v1 One Tap").
-        _mm = protocol.strip_map_field(protocol.set_match_mode(base_ticket, _mv))
-        _s1 = protocol.ticket_summary(_mm)
-        if _s1.get("kind") == "matchmaking":
-            tickets.append(_mm)
-        # 2) Fallback: captured custom-room ticket (jo proven kaam karta hai)
-        _room = protocol.set_match_mode(base_ticket, _mv)
-        _s2 = protocol.ticket_summary(_room)
-        tickets.append(_room)
-        log("INFO", f"Ticket 1 → matchmaking · mode {mode} (field={_mv})"
-                    f" · {_s1['bytes']}B · map none")
-        log("INFO", f"Ticket 2 → custom-room · map {_s2['map'] or 'Q07D64'}"
-                    f" · {_s2['bytes']}B (fallback)")
-        if _s2.get("kind") == "custom-room":
-            log("WARN", "6-char map code custom-room join karta hai (1v1 One Tap "
-                        "jaisi rooms) — isliye Ticket 1 (matchmaking) pehle try hota hai")
-    except Exception as _me:
-        log("WARN", f"ticket build fallback · {str(_me)[:60]}")
-        tickets = [base_ticket]
-    raw_match_start = tickets[0]
-    raw_match_fallback = tickets[1] if len(tickets) > 1 else None
+        log("INFO", "BR Ranked · real rank matchmaking "
+                    "(Craftland/custom room OFF)")
     sem = asyncio.Semaphore(max(1, STATE["max_squads"]))
     tasks = []
     for group_no, squad in enumerate(squads, 1):
         for m in squad["members"]:
             tasks.append(asyncio.create_task(_run_account(
                 acc=m, group_no=group_no, total=total,
-                raw_match_start=raw_match_start,
-                raw_match_fallback=raw_match_fallback, lifetime=lifetime,
+                lifetime=lifetime,
                 rejoin_delay=rejoin_delay, stop=stop, sem=sem,
                 max_matches=max_matches, guild_uid=guild_uid,
                 auto_join=auto_join, glory_boost=glory_boost,
                 mode_label=mode_label, log=log,
             )))
-            await asyncio.sleep(0.35)
+            # Burst AUTH se Garena TCP reset (Errno 104) deta hai —
+            # is liye har account ke beech random gap.
+            await asyncio.sleep(random.uniform(1.4, 2.8))
 
     with _lock():
         STATE["active_squads"] = min(len(squads), STATE["max_squads"])

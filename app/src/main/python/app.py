@@ -15,6 +15,7 @@ Structure:
 import asyncio
 import json
 import os
+import random
 import secrets
 import socket
 import threading
@@ -228,9 +229,46 @@ def phase1_build_match_start(map_code: str) -> bytes:
 #             (TCP is closed before return; only UDP info kept)
 # ═══════════════════════════════════════════════════════════════════════
 
-async def phase2_send_and_wait(uid: str, pwd: str, raw_match_start: bytes,
+_TRANSIENT_HINTS = ("connection reset", "errno 104", "errno 111", "errno 110",
+                    "connection aborted", "connection refused", "timed out",
+                    "timeout", "temporarily unavailable", "ssl", "eof",
+                    "closed before", "closed after", "closed during")
+
+
+def _is_transient(exc) -> bool:
+    m = str(exc).lower()
+    return any(h in m for h in _TRANSIENT_HINTS)
+
+
+async def phase2_send_and_wait(uid: str, pwd: str, raw_match_start: bytes = None,
                                region: str = None, br_search: bytes = None,
-                               search_wait: float = 20.0):
+                               search_wait: float = 20.0, tries: int = 3):
+    """Transient network errors (Errno 104 reset / TLS / timeout) par khud retry.
+
+    Garena gateway ek hi IP se burst AUTH par TCP reset (Errno 104) deta hai,
+    is liye jitter ke saath 3 tries.
+    """
+    last_exc = None
+    for attempt in range(1, max(1, int(tries)) + 1):
+        try:
+            return await _phase2_once(uid, pwd, raw_match_start, region,
+                                      br_search, search_wait)
+        except Exception as exc:      # noqa: BLE001
+            last_exc = exc
+            if not _is_transient(exc) or attempt >= tries:
+                raise
+            delay = 2.0 * attempt + random.uniform(0.3, 1.7)
+            warn(f"[{uid}] network reset ({str(exc)[:50]}) · "
+                 f"retry {attempt}/{tries - 1} in {delay:.1f}s")
+            await asyncio.sleep(delay)
+    if last_exc:
+        raise last_exc
+    return None
+
+
+async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
+                       region: str = None, br_search: bytes = None,
+                       search_wait: float = 20.0):
     _proxy = None
     try:
         from protocol import proxy_for
@@ -365,16 +403,27 @@ async def phase2_send_and_wait(uid: str, pwd: str, raw_match_start: bytes,
             _ticket_sent = True
 
         info(f"waiting ≤{MATCH_WAIT}s for UDP server…")
+        _seen_ops = set()
         deadline = time.time() + MATCH_WAIT + (search_wait if br_search else 0.0)
         while time.time() < deadline:
             if br_search and not _ticket_sent and time.time() > _search_deadline:
-                warn("BR search ka match response nahi aaya · "
-                     "custom-room ticket fallback (Craftland ho sakta hai)")
-                writer.write(tcp_frame(MATCH_OPCODE, raw_match_start,
-                                       s["key"], s["iv"]))
-                await writer.drain()
-                _ticket_sent = True
+                if raw_match_start:
+                    warn("BR search ka match response nahi aaya · "
+                         "custom-room ticket fallback (Craftland ho sakta hai)")
+                    writer.write(tcp_frame(MATCH_OPCODE, raw_match_start,
+                                           s["key"], s["iv"]))
+                    await writer.drain()
+                    _ticket_sent = True
+                else:
+                    warn("BR search ka match response nahi aaya · "
+                         "naya search retry hoga (Craftland fallback OFF)")
+                    break
             f = await fr.next_frame(timeout=1.0)
+            if f and f[0].hex() not in ("0e00", "df00"):
+                _op = f[0].hex()
+                if _op not in _seen_ops:
+                    _seen_ops.add(_op)
+                    info(f"RX op={_op} {len(f[1])}B (match wait)")
             if not f:
                 if reader.at_eof():
                     err("server closed before match response")

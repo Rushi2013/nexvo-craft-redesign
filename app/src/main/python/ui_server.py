@@ -1358,9 +1358,9 @@ class LauncherController:
                 _prog = guild_join_progress(self)
                 if _prog["total"] and not _prog["all_joined"]:
                     self.push_log(_logfmt.fmt(
-                        "WARN", f"Guild join {_prog['joined']}/{_prog['total']} verified"
-                                f" · baaki {_prog['pending']} pending / {_prog['failed']} fail"
-                                f" · match phir bhi start ho raha hai"))
+                        "INFO", f"Guild join status {_prog['joined']}/{_prog['total']}"
+                                f" joined · {_prog['pending']} pending / "
+                                f"{_prog['failed']} fail · match start ho raha hai"))
 
             active_uids = {str(m["uid"]) for sq in squads for m in sq["members"]}
             try:
