@@ -48,6 +48,10 @@ SQUAD_WARN_AT = 2
 SQUAD_SIZE = 4
 SQUAD_SIZE_MIN = 2
 SELECT_CAP = 48
+# Real matchmaking (BR search) ka response kitni der tak wait karna hai
+# uske baad hi purana custom-room ticket fallback try hota hai.
+SEARCH_WAIT = float(os.environ.get("BR_SEARCH_WAIT", "20") or 20)
+
 
 MODES = ("BR_RANK", "BR_CLASSIC")
 
@@ -232,6 +236,10 @@ async def _join_guild(acc, match, guild_uid, tag, log):
         return True
     if gs == "requested" and (time.time() - float(st.get("guild_ts") or 0)) < 60:
         return True
+    if gs == "other" and (time.time() - float(st.get("guild_ts") or 0)) < 600:
+        # Pehle se doosre clan me hai — 10 min tak dobara request na bhejein
+        # (429 se bachne ke liye).
+        return True
     try:
         cid = int(str(guild_uid).strip())
     except Exception:
@@ -281,8 +289,23 @@ async def _join_guild(acc, match, guild_uid, tag, log):
     with _lock():
         st["guild_state"] = "failed"
         STATE["guild_failed"] += 1
-    log("WARN", f"{tag} guild join fail (HTTP {code}"
-                f"{' · ' + reason if reason else ''})")
+    if code == 0:
+        log("WARN", f"{tag} guild join nahi hua · HTTP 0 = Garena tak "
+                    f"connection nahi pahuncha (net/TLS/proxy) · thodi der "
+                    f"me khud retry hoga")
+    elif reason in ("BR_CLAN_ALREADY_IN_OTHER_CLAN", "BR_CLAN_ALREADY_IN_CLAN"):
+        with _lock():
+            st["guild_state"] = "other"
+            st["guild_reason"] = reason
+        log("WARN", f"{tag} ye ID pehle se kisi doosre clan me hai "
+                    f"({reason}) · guild change karne ke liye pehle usse "
+                    f"leave karna padega")
+    elif code == 429:
+        log("WARN", f"{tag} guild join rate-limited (HTTP 429) · 2-3 min "
+                    f"rukk kar retry hoga")
+    else:
+        log("WARN", f"{tag} guild join fail (HTTP {code}"
+                    f"{' · ' + reason if reason else ''})")
     return False
 
 
@@ -316,7 +339,8 @@ async def _run_account(*, acc, group_no, total, raw_match_start, raw_match_fallb
     if honour is not None and honour < HONOR_MIN:
         log("WARN", f"{tag} low Honor Score ({honour}) · Rank lock ho sakta hai")
     elif honour is None:
-        log("WARN", f"{tag} Honor Score unavailable")
+        log("INFO", f"{tag} Honor Score JWT me nahi mila · estimate use hoga "
+                    f"(~1145 glory / 10 min)")
 
     set_status(uid, "team")
     fail_streak = 0
@@ -336,9 +360,10 @@ async def _run_account(*, acc, group_no, total, raw_match_start, raw_match_fallb
                 return
             set_status(uid, "online", last_log="login")
             try:
-                match = await bulk_app.phase2_send_and_wait(uid, pwd,
-                                                            _ticket,
-                                                            region)
+                match = await bulk_app.phase2_send_and_wait(
+                    uid, pwd, _ticket, region,
+                    br_search=protocol.br_search_payload(region or "IND"),
+                    search_wait=SEARCH_WAIT)
             except Exception as exc:
                 match = None
                 log("ERROR", f"{tag} login exception · {str(exc)[:100]}")
@@ -364,6 +389,12 @@ async def _run_account(*, acc, group_no, total, raw_match_start, raw_match_fallb
                 continue
 
             fail_streak = 0
+            if (match.get("room_code") or ""):
+                log("INFO", f"Group {group_no} · match mila (room_code="
+                            f"{match.get('room_code')!r}) · BR listing")
+            else:
+                log("INFO", f"Group {group_no} · match mila · real BR "
+                            f"matchmaking (mode {mode_label})")
             nick = match.get("nickname") or ""
             acc_id = str(match.get("account_id") or "")
             if nick or acc_id:

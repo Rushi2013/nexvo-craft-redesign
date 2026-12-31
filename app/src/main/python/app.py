@@ -41,6 +41,7 @@ from protocol import (
     pkt_hello, pkt_ack, pkt_auth3043, pkt_auth447, pkt_auth448,
     pkt_ping,
     build_match_start, parse_map_code, client_build_id,
+    br_search_payload, br_search_frame,
 )
 
 # Packet-level hex dumps OFF by default (clean terminal). Enable with
@@ -228,7 +229,8 @@ def phase1_build_match_start(map_code: str) -> bytes:
 # ═══════════════════════════════════════════════════════════════════════
 
 async def phase2_send_and_wait(uid: str, pwd: str, raw_match_start: bytes,
-                               region: str = None):
+                               region: str = None, br_search: bytes = None,
+                               search_wait: float = 20.0):
     _proxy = None
     try:
         from protocol import proxy_for
@@ -337,15 +339,41 @@ async def phase2_send_and_wait(uid: str, pwd: str, raw_match_start: bytes,
                 ok("preload ack received")
                 break
 
-        # MATCH-START
-        ok(f"sending MATCH-START ({len(raw_match_start)}B)")
-        writer.write(tcp_frame(MATCH_OPCODE, raw_match_start, s["key"], s["iv"]))
-        await writer.drain()
-        ok("MATCH-START sent")
+        # ── MATCH START ────────────────────────────────────────────────
+        # BR modes me pehle REAL matchmaking (search) packet jaata hai —
+        # outer field1=1 (Battle Royale). Custom-room ticket (field1=51)
+        # bots ko Craftland/Creative room me daal deta hai, is liye wo sirf
+        # last-resort fallback hai.
+        _ticket_sent = False
+        _search_deadline = 0.0
+        if br_search:
+            try:
+                _sf = br_search_frame(br_search, s["region"], s["key"], s["iv"])
+                writer.write(_sf)
+                await writer.drain()
+                ok(f"BR SEARCH sent ({len(_sf)}B · real matchmaking · field1=1)")
+                _search_deadline = time.time() + max(5.0, search_wait)
+            except Exception as exc:
+                warn(f"BR search send fail · {str(exc)[:70]}")
+                br_search = None
+
+        if not br_search:
+            ok(f"sending MATCH-START ({len(raw_match_start)}B)")
+            writer.write(tcp_frame(MATCH_OPCODE, raw_match_start, s["key"], s["iv"]))
+            await writer.drain()
+            ok("MATCH-START sent")
+            _ticket_sent = True
 
         info(f"waiting ≤{MATCH_WAIT}s for UDP server…")
-        deadline = time.time() + MATCH_WAIT
+        deadline = time.time() + MATCH_WAIT + (search_wait if br_search else 0.0)
         while time.time() < deadline:
+            if br_search and not _ticket_sent and time.time() > _search_deadline:
+                warn("BR search ka match response nahi aaya · "
+                     "custom-room ticket fallback (Craftland ho sakta hai)")
+                writer.write(tcp_frame(MATCH_OPCODE, raw_match_start,
+                                       s["key"], s["iv"]))
+                await writer.drain()
+                _ticket_sent = True
             f = await fr.next_frame(timeout=1.0)
             if not f:
                 if reader.at_eof():

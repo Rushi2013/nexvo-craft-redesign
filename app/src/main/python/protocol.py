@@ -2163,6 +2163,111 @@ def tcp_frame(opcode_hex, plain, key, iv):
     enc = aes_enc(plain, key, iv)
     return bytes.fromhex(opcode_hex) + len(enc).to_bytes(4, "big") + enc
 
+# ═══════════════════════════════════════════════════════════════════════
+#  REAL BR MATCHMAKING (search) packet  —  Craftland se alag
+# ═══════════════════════════════════════════════════════════════════════
+# Captured `MainTeam.StartMatch` search request jo ek live BR bot-farm me
+# har match me use hota hai. Structure (decode kiya hua):
+#   field 1            = 1        -> match type = BATTLE ROYALE (Craftland
+#                                    ticket me ye 51 hota hai = custom room,
+#                                    isi liye bots Creative/Craftland me
+#                                    land kar rahe the)
+#   field 2 (main)     = 1: map_id, 2: mode_id, 7: region_list
+#                        (repeated {1: region, 2: code, 3: "EUROPE"}),
+#                        12: client_version {8: remote_version, ...}
+# Runtime par sirf region + client version patch hote hain (jaise real
+# client karta hai), phir AES + "search" framing me bheja jaata hai.
+BR_SEARCH_HEX = (
+    "080112800a0a010110013a110a044944433110aa011a064555524f50453a100a044944433210311a064555524f504540"
+    "014a0801090a0b1219202758016291090a80013038384638324246303241393637363730323031303130303030303030"
+    "303030303031363030303130303135303030323232463937454545304630303030303034363736323531343030303030"
+    "303030303030303030303030303030303030303030303030303030303030303030666630303030303030306361636661"
+    "31366410241afb02735d5e571400024a775d45414d1a041b1c001f11010449715f4243481a001e1d071c1703004b1a40"
+    "66785c524570735c51486775421b5c5a4c07504042685a63610816054e19025e75196001477c015165406370195f5547"
+    "404e4550640103020f1304064863754268676c755f65576e40467e5f0a417a4701026d675d6e73670b1108495a4c6a0b"
+    "78470b740065645e525a057258425f584a447d4e6759440c11044e7c596d7f4b625f7d04055a47505c4e1d6b5b410744"
+    "7d7201057d7f0f14084e430457674f7e517d72015172415d027473577c4d615f79535256780911030f4d5e027a797f61"
+    "4165067806505d53777750475e75064257076500460817014e741e7e5078487e7a7c465e7669767153497064605a7376"
+    "677773550d160148037e18675966787f4c42607a645f577e7b441b460776026b18685d0b110205490060020f70676175"
+    "654674706671797f41067346677c4e06585e780f15074c57047b40517075415f6364027259674b5b0166407f73406004"
+    "07770a22047a5d5c52300b3a0a167305067162727516134208312e3133302e3232480350015ae9040362625351363568"
+    "6e556f4e36416456324b796f566c636f477776484f624e56526c4d727073504b4f436541776168484941767955564972"
+    "73743752737149734a7a786b3247525268377a2f637664626d504f6a73552f79626d38547a4c69586d2f474351696d49"
+    "4b53486833447955726f39515152756c34545350626d6d624b7949565937545671577059455372323646572f59624578"
+    "507338514f706d317372785455736c30796a434144444d4f34616a654b615753366361496c554b4963797a494e396d52"
+    "516f715277687939797257476d337a644345337a6a61436f492f5a585233656f65365a42647a64677654636b6b665733"
+    "356e4d4c6a6a565072564b6433523172756174394e50514150724a5546627859696c4c5a3859707336654d5447666b66"
+    "49793574666a526c314d4648706b51774c6373374439656378566c41636f374e664f6d2b30654756466c443474447870"
+    "6771385533595973587645384842502f70666c767a737138316a32524f4d7857437556445442492f6847356254627731"
+    "66456e4249725162762b636144775147696f74554e316d4c4b77734379456f4766706746614251457645672b736a764c"
+    "4c78704743334c304a5344532f74526169504354553344374e6249306547516651622f5a466f4c36455630775a324d6f"
+    "583932414c572f5049752f56634663584e70596b356f7966326151416a536971486a2f363276354843644f5255513035"
+    "78754e6171795251625653704654303137655237675255636b4966366c6f447476342b514e4a4670766d747570777077"
+    "74396a5a5974437a4b56743657726d6e36785837706658456251555434684f3758a201050803108703a2010508041081"
+    "03a20105080510c001a20105081d10cc01a2010408161078a20105080e10af01a201020815"
+)
+
+
+def _ser_any(d):
+    """Nested serializer (dict/list/int/str/bytes) — patch ke baad wapas bytes."""
+    out = bytearray()
+    for k in sorted(d.keys(), key=lambda x: int(x)):
+        v = d[k]
+        vals = v if isinstance(v, list) else [v]
+        for item in vals:
+            if isinstance(item, bool):
+                out += _fv(k, 1 if item else 0)
+            elif isinstance(item, int):
+                out += _fv(k, item)
+            elif isinstance(item, dict):
+                out += _fb(k, _ser_any(item))
+            elif isinstance(item, str):
+                out += _fs(k, item)
+            elif isinstance(item, (bytes, bytearray)):
+                out += _fb(k, item)
+    return bytes(out)
+
+
+def br_search_payload(region=None, client_version=None):
+    """BR search packet (plain proto) — region + version patch ke saath."""
+    raw = bytes.fromhex(BR_SEARCH_HEX)
+    reg = str(region or REGION or "IND").upper()
+    reg = "IND" if reg in ("IND", "INDIA") else reg
+    ver = str(client_version or CLIENT_VERSION)
+    try:
+        tree = parse_proto(raw)
+        main = tree.get(2)
+        if isinstance(main, list):
+            main = main[0]
+        if not isinstance(main, dict):
+            return raw
+        # region_list -> har entry ka region (field 1)
+        rl = main.get(7)
+        rl = rl if isinstance(rl, list) else ([rl] if isinstance(rl, dict) else [])
+        for ent in rl:
+            if isinstance(ent, dict):
+                # field 2 = cluster code; IND ke liye 170 chalta hai, BD 170
+                ent[1] = reg
+        # client_version -> remote_version (field 8)
+        cv = main.get(12)
+        cv = cv[0] if isinstance(cv, list) and cv else cv
+        if isinstance(cv, dict):
+            cv[8] = ver
+        tree[2] = main
+        out = _ser_any(tree)
+        return out if len(out) > 100 else raw
+    except Exception:
+        return raw
+
+
+def br_search_frame(payload, region, key, iv):
+    """Search frame: 0x03 + region byte + 0x00 + 6 ASCII-hex length + AES."""
+    enc = aes_enc(payload, key, iv)
+    hx = format(len(enc), "x")
+    hx = hx if len(hx) > 1 else "0" + hx
+    prefix = bytes([0x03, region_byte(region), 0x00])
+    return prefix + ("0" * (6 - len(hx)) + hx).encode() + enc
+
 def tcp_auth_header(acc_id, region, kts, enc, *, first_byte=None, short=False):
     # Fresh CRAFTLAND: 39698 = 26B header (first byte varied 0x91/0x7a),
     # 39800 = 18B short header (0x8b/0x6d, no reserved/kts+1 fields).
