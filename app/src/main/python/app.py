@@ -27,7 +27,7 @@ from constants import (
     CONNECT_TIMEOUT, PRELOAD_WAIT, MATCH_WAIT, TCP_HEARTBEAT,
     ENTITY_WAIT, PING_INTERVAL, IDLE_INTERVAL, ACK_FORCE_AFTER,
     DEFAULT_MASK, PING_TICK_BASE, PING_FIRST_DELAY, MATCH_LIFETIME,
-    TCP_AUTH_WAIT, TCP_PRELOAD_DELAY, AUTH447_DELAY,
+    TCP_AUTH_WAIT, TCP_PRELOAD_DELAY, AUTH447_DELAY, CLIENT_VERSION,
 )
 
 from protocol import (
@@ -352,10 +352,32 @@ def _is_transient(exc) -> bool:
     return any(h in m for h in _TRANSIENT_HINTS)
 
 
+async def _next_frame_tolerant(fr, timeout=1.0):
+    """Desync-safe frame reader: koi bhi opcode, length galat ho to resync."""
+    if not await fr._fill(5, timeout):
+        return None
+    for _ in range(6):
+        ln = int.from_bytes(fr.buf[2:5], "big")
+        if 0 < ln <= 200000:
+            break
+        fr.buf = fr.buf[1:]
+        if not await fr._fill(5, 0.2):
+            return None
+    else:
+        return None
+    if not await fr._fill(5 + ln, timeout):
+        return None
+    op = fr.buf[:2]
+    p = fr.buf[5:5 + ln]
+    fr.buf = fr.buf[5 + ln:]
+    return op, p
+
+
 async def phase2_send_and_wait(uid: str, pwd: str, raw_match_start: bytes = None,
                                region: str = None, br_search: bytes = None,
                                search_wait: float = 20.0, tries: int = 3,
-                               hold_gateway: bool = False):
+                               hold_gateway: bool = False, auth_variant: str = "craftland",
+                               log_cb=None):
     """Transient network errors (Errno 104 reset / TLS / timeout) par khud retry.
 
     Garena gateway ek hi IP se burst AUTH par TCP reset (Errno 104) deta hai,
@@ -365,7 +387,8 @@ async def phase2_send_and_wait(uid: str, pwd: str, raw_match_start: bytes = None
     for attempt in range(1, max(1, int(tries)) + 1):
         try:
             return await _phase2_once(uid, pwd, raw_match_start, region,
-                                      br_search, search_wait, hold_gateway)
+                                      br_search, search_wait, hold_gateway,
+                                      auth_variant, log_cb)
         except Exception as exc:      # noqa: BLE001
             last_exc = exc
             if not _is_transient(exc) or attempt >= tries:
@@ -381,7 +404,15 @@ async def phase2_send_and_wait(uid: str, pwd: str, raw_match_start: bytes = None
 
 async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
                        region: str = None, br_search: bytes = None,
-                       search_wait: float = 20.0, hold_gateway: bool = False):
+                       search_wait: float = 20.0, hold_gateway: bool = False,
+                       auth_variant: str = "craftland", log_cb=None):
+    def _lg(lvl, msg):
+        """Section console me bhi dikhao (app ke logs me)."""
+        try:
+            if log_cb:
+                log_cb(lvl, f"· {msg}")
+        except Exception:
+            pass
     _proxy = None
     try:
         from protocol import proxy_for
@@ -405,6 +436,7 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
             err(f"[{uid}] MAJOR_LOGIN_FAILED login failed: {e}")
         else:
             err(f"[{uid}] login failed: {e}")
+        _lg("ERROR", f"login fail · {str(e)[:70]}")
         return None
 
     ok(f"account={s['acc_id']} nick={s['nickname']!r} region={s['region']}")
@@ -424,6 +456,7 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
         )
     except Exception as e:
         err(f"TCP connect failed: {e}")
+        _lg("ERROR", f"TCP connect fail · {str(e)[:60]}")
         return None
 
     ok("TCP connected")
@@ -439,16 +472,14 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
         # | kts+1(4) | len(4) | AES(jwt). kts+1 field zaroori hai.
         enc = aes_enc(s["jwt"].encode(), s["key"], s["iv"])
         kts = int(s["kts"])
-        if br_search:
-            # BR matchmaking: OnLine AUTH (22-byte header) — working farm
-            # ka exact format. Craftland ka 26-byte header yahan search ka
-            # response block kar deta hai.
+        if br_search and auth_variant == "online":
             auth = tcp_auth_header_online(s["acc_id"], s["region"], kts, enc)
-            ok(f"AUTH sent (OnLine · {len(auth)}B header · "
-               f"region {str(s['region']).upper()})")
+            ok(f"AUTH sent (OnLine · {len(auth)}B · region {s['region']})")
+            _lg("INFO", f"AUTH OnLine header ({len(auth)}B)")
         else:
             auth = tcp_auth_header(s["acc_id"], s["region"], kts, enc)
             ok(f"AUTH sent ({len(auth)}B)")
+            _lg("INFO", f"AUTH standard header ({len(auth)}B)")
         writer.write(auth); await writer.drain()
         bt = asyncio.create_task(tcp_heartbeat(writer, stop, s, TCP_HEARTBEAT))
         if br_search:
@@ -461,7 +492,7 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
 
         t0 = time.time()
         while time.time() - t0 < TCP_AUTH_WAIT:
-            f = await fr.next_frame(timeout=0.5)
+            f = await _next_frame_tolerant(fr, timeout=0.5)
             if f:
                 if PKT_DEBUG:
                     info(f"RX {f[0].hex()} {len(f[1])}B body={f[1].hex()}")
@@ -469,6 +500,8 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
                     info(f"RX {f[0].hex()} {len(f[1])}B")
             elif reader.at_eof():
                 err("server closed after AUTH")
+                _lg("WARN", f"server ne AUTH ke baad connection band kiya "
+                            f"(header={auth_variant}) · doosra variant try hoga")
                 return None
 
         # Craftland/custom-room flow ka prelude. BR matchmaking me ye bhejna
@@ -526,6 +559,8 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
                 _search_tries = 1
                 _search_deadline = time.time() + max(8.0, search_wait)
                 ok(f"BR SEARCH sent ({len(_sf)}B · real matchmaking · field1=1)")
+                _lg("INFO", f"search packet bheja · {len(_sf)}B "
+                            f"(region={s['region']}, ver={CLIENT_VERSION})")
             except Exception as exc:
                 warn(f"BR search send fail · {str(exc)[:70]}")
                 br_search = None
@@ -558,16 +593,21 @@ async def _phase2_once(uid: str, pwd: str, raw_match_start: bytes = None,
                         break
                 warn("BR search ka match response nahi aaya · naye "
                      "connection se retry hoga (Craftland fallback OFF)")
+                _lg("WARN", f"{int(search_wait)}s me koi match response nahi "
+                            f"· server ops: {sorted(_seen_ops) or ['<none>']}")
                 break
-            f = await fr.next_frame(timeout=1.0)
+            f = await _next_frame_tolerant(fr, timeout=1.0)
             if f and f[0].hex() not in ("0e00", "df00"):
                 _op = f[0].hex()
                 if _op not in _seen_ops:
                     _seen_ops.add(_op)
                     info(f"RX op={_op} {len(f[1])}B (match wait)")
+                    _lg("INFO", f"server response op={_op} {len(f[1])}B")
             if not f:
                 if reader.at_eof():
                     err("server closed before match response")
+                    _lg("WARN", "server ne match response se pehle connection "
+                                "band kiya")
                     break
                 continue
             op, payload = f

@@ -2228,8 +2228,13 @@ def _ser_any(d):
     return bytes(out)
 
 
-def br_search_payload(region=None, client_version=None):
-    """BR search packet (plain proto) — region + version patch ke saath."""
+def br_search_payload(region=None, client_version=None, patch_region=True):
+    """BR search packet (plain proto) — region + version patch ke saath.
+
+    patch_region=False par region_list waise hi rehta hai (capture ke
+    IDC1/IDC2 = India cluster). Kuch accounts par server region patch
+    reject karta hai, is liye dono variant try hote hain.
+    """
     raw = bytes.fromhex(BR_SEARCH_HEX)
     reg = str(region or REGION or "IND").upper()
     reg = "IND" if reg in ("IND", "INDIA") else reg
@@ -2245,8 +2250,7 @@ def br_search_payload(region=None, client_version=None):
         rl = main.get(7)
         rl = rl if isinstance(rl, list) else ([rl] if isinstance(rl, dict) else [])
         for ent in rl:
-            if isinstance(ent, dict):
-                # field 2 = cluster code; IND ke liye 170 chalta hai, BD 170
+            if isinstance(ent, dict) and patch_region:
                 ent[1] = reg
         # client_version -> remote_version (field 8)
         cv = main.get(12)

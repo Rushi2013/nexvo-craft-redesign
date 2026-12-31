@@ -343,6 +343,12 @@ async def _run_account(*, acc, group_no, total,
 
     set_status(uid, "team")
     fail_streak = 0
+    # Matchmaking variants: (search region patch?, AUTH header)
+    # Server/region ke hisaab se jo chalta hai wo khud lock ho jata hai.
+    _BR_VARIANTS = [("patch", "craftland"), ("patch", "online"),
+                    ("raw", "craftland"), ("raw", "online")]
+    _try_no = 0
+    _good_variant = None
     # Guild Glory me sirf REAL BR matchmaking (search packet) — Craftland
     # custom-room ticket yahan bilkul use nahi hota.
 
@@ -357,10 +363,27 @@ async def _run_account(*, acc, group_no, total,
                 return
             set_status(uid, "online", last_log="login")
             try:
+                if _good_variant:
+                    _sv, _av = _good_variant
+                else:
+                    _sv, _av = _BR_VARIANTS[_try_no % len(_BR_VARIANTS)]
+                log("INFO", f"Group {group_no} · matchmaking try "
+                            f"#{_try_no + 1} · search={_sv} · auth={_av}")
+                try:
+                    _sp = protocol.br_search_payload(
+                        region or "IND", patch_region=(_sv == "patch"))
+                except Exception as _be:
+                    _sp = protocol.br_search_payload(region or "IND")
+                    log("WARN", f"search payload build issue · {str(_be)[:50]}")
                 match = await bulk_app.phase2_send_and_wait(
-                    uid, pwd, None, region,
-                    br_search=protocol.br_search_payload(region or "IND"),
-                    search_wait=SEARCH_WAIT, hold_gateway=True)
+                    uid, pwd, None, region, br_search=_sp,
+                    search_wait=SEARCH_WAIT, hold_gateway=True,
+                    auth_variant=_av, log_cb=log)
+                _try_no += 1
+                if match and not _good_variant:
+                    _good_variant = (_sv, _av)
+                    log("READY", f"matchmaking variant lock · search={_sv} "
+                                 f"· auth={_av}")
             except Exception as exc:
                 match = None
                 log("ERROR", f"{tag} login exception · {str(exc)[:100]}")
