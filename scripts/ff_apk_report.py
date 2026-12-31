@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Free Fire APK/XAPK report generator (GitHub Actions me chalta hai).
 
+v2 — like / matchmaking / clan endpoints + IL2CPP metadata scan.
+
 Sandbox ka network limited hai, is liye FF APK download + extraction GitHub
 Actions runner par hota hai (wahan full internet hai). Ye script extracted
 APK ko scan karke **chhota** report banata hai jo repo me commit ho jaata hai

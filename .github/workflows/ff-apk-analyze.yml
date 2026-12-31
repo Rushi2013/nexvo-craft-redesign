@@ -5,6 +5,12 @@ name: FF APK Analyze
 # ho jaati hai: docs/ff-apk/report.md + endpoints.txt + keywords.txt + files.txt
 
 on:
+  # workflow_dispatch sirf default branch se chalta hai, is liye push trigger
+  # bhi laga hua hai — jab bhi analysis script badle, run ho jaata hai.
+  push:
+    paths:
+      - "scripts/ff_apk_report.py"
+      - ".github/workflows/ff-apk-analyze.yml"
   workflow_dispatch:
     inputs:
       source:
