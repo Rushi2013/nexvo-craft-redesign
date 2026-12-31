@@ -42,29 +42,44 @@ jobs:
         run: |
           set -x
           mkdir -p /tmp/ff
-          UA="Mozilla/5.0 (Linux; Android 13; SM-S908E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Mobile Safari/537.36"
-          SOURCE="${{ inputs.source }}"
-          urls=""
-          if [ "$SOURCE" = "apkpure-xapk" ]; then
-            urls="https://d.apkpure.com/b/XAPK/com.garena.game.ffi?version=latest"
-          elif [ "$SOURCE" = "apkpure-apk" ]; then
-            urls="https://d.apkpure.com/b/APK/com.garena.game.ffi?version=latest"
-          else
-            urls="https://apkcombo.app/com.garena.game.ffi/xapk/download"
-          fi
+          UA="Mozilla/5.0 (Linux; Android 13; SM-S908E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+          REF="https://apkpure.com/"
+          CANDIDATES="
+          https://d.apkpure.com/b/XAPK/com.garena.game.ffi?version=latest
+          https://d.apkpure.net/b/XAPK/com.garena.game.ffi?version=latest
+          https://d.apkpure.com/b/APK/com.garena.game.ffi?version=latest
+          https://apk.support/download-app/com.garena.game.ffi
+          https://apkcombo.app/com.garena.game.ffi/xapk/download
+          https://apkcombo.com/com.garena.game.ffi/xapk-download/
+          https://apksos.com/download-app/com.garena.game.ffi
+          https://apkfab.com/free-fire/com.garena.game.ffi/download
+          "
           ok=0
-          for u in $urls; do
-            echo "== try $u"
-            code=$(curl -L --fail --max-time 1800 -A "$UA" \
-                   -H "Accept: */*" -o /tmp/ff/dl.bin -w "%{http_code}" "$u" || true)
-            echo "http=$code size=$(stat -c%s /tmp/ff/dl.bin 2>/dev/null || echo 0)"
-            if [ -f /tmp/ff/dl.bin ] && [ "$(stat -c%s /tmp/ff/dl.bin)" -gt 50000000 ]; then
-              ok=1; break
+          : > /tmp/ff/tries.log
+          for u in $CANDIDATES; do
+            echo "== try $u" | tee -a /tmp/ff/tries.log
+            code=$(curl -L --fail --max-time 900 --compressed -A "$UA" -e "$REF" \
+                   -H "Accept: */*" -H "Accept-Language: en-US,en;q=0.9" \
+                   -o /tmp/ff/dl.bin -w "%{http_code}" "$u" 2>>/tmp/ff/tries.log || true)
+            size=$(stat -c%s /tmp/ff/dl.bin 2>/dev/null || echo 0)
+            echo "http=$code size=$size" | tee -a /tmp/ff/tries.log
+            if [ "$size" -gt 50000000 ]; then ok=1; break; fi
+            if [ "$size" -gt 0 ] && [ "$size" -lt 4000 ]; then
+              echo "--- body preview ---" | tee -a /tmp/ff/tries.log
+              head -c 600 /tmp/ff/dl.bin | strings | head -12 | tee -a /tmp/ff/tries.log
             fi
+            rm -f /tmp/ff/dl.bin
           done
-          if [ "$ok" != "1" ]; then echo "download fail (network/Cloudflare)"; exit 1; fi
-          head -c 4 /tmp/ff/dl.bin | xxd | head -2
+          cp /tmp/ff/tries.log docs/ff-apk-tries.log 2>/dev/null || true
+          if [ "$ok" != "1" ]; then echo "ALL_MIRRORS_FAILED"; exit 1; fi
           echo "downloaded $(stat -c%s /tmp/ff/dl.bin) bytes"
+
+      - name: Save mirror attempts log (always)
+        if: always()
+        run: |
+          mkdir -p docs
+          cp /tmp/ff/tries.log docs/ff-apk-tries.log 2>/dev/null || echo "no tries" > docs/ff-apk-tries.log
+          cat docs/ff-apk-tries.log | tail -40
 
       - name: Unpack XAPK/APK
         run: |
@@ -93,10 +108,11 @@ jobs:
           head -40 docs/ff-apk/report.md
 
       - name: Commit report
+        if: always()
         run: |
           git config user.name "rushi-apk-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add docs/ff-apk
+          git add docs/ff-apk docs/ff-apk-tries.log 2>/dev/null || true
           if git diff --cached --quiet; then echo "no changes"; exit 0; fi
           git commit -m "chore(apk): Free Fire APK analysis report (auto)"
           git push origin HEAD:${{ github.ref_name }}
