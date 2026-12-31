@@ -1363,6 +1363,16 @@ class LauncherController:
                                 f" · match phir bhi start ho raha hai"))
 
             active_uids = {str(m["uid"]) for sq in squads for m in sq["members"]}
+            try:
+                _cr = {str(a.get("uid")) for a in CONTROLLER.accounts}
+                _ov = active_uids & _cr
+                if _ov:
+                    self.push_log(_logfmt.fmt(
+                        "WARN", f"{len(_ov)} bot craftland section me bhi hain · "
+                                f"wahi bots wahan ka map bhi khel sakte hain "
+                                f"(craftland list se hata do)"))
+            except Exception:
+                pass
             for a in self.accounts:
                 if str(a["uid"]) in active_uids:
                     a["status"] = "in_match"

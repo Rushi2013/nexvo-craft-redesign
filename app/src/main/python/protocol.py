@@ -158,6 +158,79 @@ parse_map_code = _parse_map_code
 MATCH_MODE_ENUM = {"BR_RANK": 1, "BR_CLASSIC": 2, "CS_RANK": 3, "RANK": 1, "CLASSIC": 2}
 
 
+def strip_map_field(data: bytes, map_code: str = "") -> bytes:
+    """Ticket se custom-room map field hata do → normal matchmaking attempt.
+
+    6-char code (Q07D64) Free Fire me **custom room (Craftland) map** hai —
+    usse bots seedha us room me chale jate hain (jaise koi "1v1 One Tap" map).
+    Map field hata kar bhejne se server normal matchmaking karta hai; agar
+    reject ho jaye to caller template ticket par fallback kar sakta hai.
+    """
+    if not data:
+        return data
+    code = str(map_code or "").strip()
+    if len(code) != 6:
+        code = STANDARD_DEFAULT_CODE
+    try:
+        needle = b"\x12\x06" + code.encode()
+        idx = data.find(needle)
+        if idx < 0:
+            return data
+        out = bytearray(data[:idx] + data[idx + len(needle):])
+        # inner message length (outer field 2) ko 8 se kam karo
+        if len(out) > 8 and out[0] == 0x08 and out[2] == 0x12:
+            i = 3
+            ln = 0
+            shift = 0
+            while True:
+                byte = out[i]
+                ln |= (byte & 0x7f) << shift
+                if not byte & 0x80:
+                    break
+                i += 1
+                shift += 7
+            new_ln = ln - len(needle)
+            # same byte-count me re-encode (len 1229 → 1221, dono 2-byte)
+            enc = []
+            v = new_ln
+            while True:
+                b7 = v & 0x7f
+                v >>= 7
+                if v:
+                    enc.append(b7 | 0x80)
+                else:
+                    enc.append(b7)
+                    break
+            if len(enc) == i - 3 + 1:
+                out[3:i + 1] = bytes(enc)
+                return bytes(out)
+        return data
+    except Exception:
+        return data
+
+
+def ticket_summary(data: bytes):
+    """Ticket ka readable summary (console/UI ke liye)."""
+    info = {"bytes": len(data), "map": "", "mode": None, "kind": "unknown"}
+    try:
+        t = parse_proto(data)
+        inner = t.get(2) if isinstance(t, dict) else None
+        if isinstance(inner, list):
+            inner = inner[0] if inner else {}
+        if isinstance(inner, dict):
+            info["mode"] = to_int(_first(inner, 1), 0) or None
+            m = to_str(_first(inner, 2), "") or ""
+            if m.lower() == "none":
+                m = ""
+            info["map"] = m
+            info["kind"] = ("custom-room" if len(m) == 6
+                            else "craftland-room" if len(m) >= 30
+                            else "matchmaking")
+    except Exception:
+        pass
+    return info
+
+
 def set_match_mode(data: bytes, mode) -> bytes:
     """MATCH-START ticket ka mode field set karo (byte-level, length same).
 

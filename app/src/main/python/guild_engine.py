@@ -321,6 +321,8 @@ async def _run_account(*, acc, group_no, total, raw_match_start, raw_match_fallb
     set_status(uid, "team")
     fail_streak = 0
     _ticket = raw_match_start
+    _ticket_idx = 0
+    _tickets_all = [raw_match_start] + ([raw_match_fallback] if raw_match_fallback else [])
     _tried_fallback = False
 
     while not stop.is_set():
@@ -342,11 +344,14 @@ async def _run_account(*, acc, group_no, total, raw_match_start, raw_match_fallb
                 log("ERROR", f"{tag} login exception · {str(exc)[:100]}")
 
             if not match:
-                if (raw_match_fallback is not None and not _tried_fallback):
+                if _ticket_idx + 1 < len(_tickets_all) and not _tried_fallback:
+                    _ticket_idx += 1
                     _tried_fallback = True
-                    _ticket = raw_match_fallback
-                    log("WARN", f"Group {group_no} · {mode_label} ticket se join "
-                                f"nahi hua · ranked ticket par fallback")
+                    _ticket = _tickets_all[_ticket_idx]
+                    _ks = protocol.ticket_summary(_ticket)
+                    log("WARN", f"Group {group_no} · matchmaking ticket se match nahi "
+                                f"mila · {'custom-room ' + (_ks.get('map') or 'Q07D64') + ' ticket par fallback'}"
+                                f" (proven ticket)")
                 fail_streak += 1
                 _bump("matches_failed")
                 with _lock():
@@ -546,20 +551,32 @@ async def run_guild(accounts, *, guild_uid="", squad_size=SQUAD_SIZE,
                     f" · classic me map choice free hota hai")
     else:
         log("INFO", "BR Ranked · ranked map Q07D64 · Honor risk mode")
-    raw_match_start = bulk_app.phase1_build_match_start(_map_arg)
-    # Ticket ke andar mode enum set karo (1 = BR Ranked capture, 2 = BR Classic)
-    raw_match_fallback = None
+    base_ticket = bulk_app.phase1_build_match_start(_map_arg)
+    tickets = []
     try:
         _mv = protocol.MATCH_MODE_ENUM.get(mode, 1)
-        raw_match_start = protocol.set_match_mode(raw_match_start, _mv)
-        log("INFO", f"Match ticket mode = {mode} (field={_mv})"
-                    f" · map {'Q07D64' if not _map_arg else _map_arg}")
-        if mode == "BR_CLASSIC":
-            # Classic ticket reject ho jaye to ranked capture par fallback
-            raw_match_fallback = protocol.set_match_mode(
-                bulk_app.phase1_build_match_start(_map_arg), 1)
+        # 1) Asli matchmaking attempt — ticket se custom-room (6-char) map hata do.
+        #    Warna bots seedha us room me chale jate hain (jaise "1v1 One Tap").
+        _mm = protocol.strip_map_field(protocol.set_match_mode(base_ticket, _mv))
+        _s1 = protocol.ticket_summary(_mm)
+        if _s1.get("kind") == "matchmaking":
+            tickets.append(_mm)
+        # 2) Fallback: captured custom-room ticket (jo proven kaam karta hai)
+        _room = protocol.set_match_mode(base_ticket, _mv)
+        _s2 = protocol.ticket_summary(_room)
+        tickets.append(_room)
+        log("INFO", f"Ticket 1 → matchmaking · mode {mode} (field={_mv})"
+                    f" · {_s1['bytes']}B · map none")
+        log("INFO", f"Ticket 2 → custom-room · map {_s2['map'] or 'Q07D64'}"
+                    f" · {_s2['bytes']}B (fallback)")
+        if _s2.get("kind") == "custom-room":
+            log("WARN", "6-char map code custom-room join karta hai (1v1 One Tap "
+                        "jaisi rooms) — isliye Ticket 1 (matchmaking) pehle try hota hai")
     except Exception as _me:
-        log("WARN", f"mode patch skip · {str(_me)[:60]}")
+        log("WARN", f"ticket build fallback · {str(_me)[:60]}")
+        tickets = [base_ticket]
+    raw_match_start = tickets[0]
+    raw_match_fallback = tickets[1] if len(tickets) > 1 else None
     sem = asyncio.Semaphore(max(1, STATE["max_squads"]))
     tasks = []
     for group_no, squad in enumerate(squads, 1):
