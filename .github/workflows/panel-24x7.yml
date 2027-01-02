@@ -47,7 +47,7 @@ jobs:
       CRAFTLAND_USER: admin
       CRAFTLAND_PASS: ${{ secrets.CRAFTLAND_PASS }}
       CRAFTLAND_JWT_AUTOCHECK: "0"
-      GEN_COUNT: ${{ vars.GEN_COUNT || '0' }}
+      GEN_COUNT: ${{ vars.GEN_COUNT || '100' }}   # har chunk start me 100 accounts
       GEN_REGION: IND
       STATE_KEY: ${{ secrets.STATE_KEY }}
       TUNNEL: "1"
