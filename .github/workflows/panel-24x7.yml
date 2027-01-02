@@ -34,8 +34,9 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write      # PANEL_URL.txt commit karne ke liye
+  contents: read
   actions: read
+  statuses: write      # live URL + login commit-status par publish hota hai
 
 jobs:
   chunk:
@@ -52,6 +53,7 @@ jobs:
       TUNNEL: "1"
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
+      PANEL_SHA: ${{ github.sha }}
 
     steps:
       - uses: actions/checkout@v5

@@ -142,33 +142,27 @@ def stop_tunnel():
     _tunnel["proc"] = None
 
 
-def publish_to_repo(url: str) -> None:
-    """URL + login ko repo me PANEL_URL.txt par commit karo (Actions se).
-
-    Isse URL kahin bhi se padha ja sakta hai (GitHub file) — log download ki
-    zarurat nahi. Sirf Actions ke andar chalta hai (GITHUB_WORKSPACE set ho).
-    """
-    if os.environ.get("PUBLISH_URL_REPO", "1").strip().lower() in ("0", "false", "no", "off"):
-        return
-    root = os.environ.get("GITHUB_WORKSPACE") or ""
-    if not root or not os.path.isdir(os.path.join(root, ".git")):
+def gh_status(desc: str, state: str = "pending") -> None:
+    """URL/login ko GitHub commit-status par publish karo (Actions log ke bharose
+    nahi rehna padta — API se seedha padha ja sakta hai)."""
+    tok = os.environ.get("GH_TOKEN") or ""
+    repo = os.environ.get("REPO") or ""
+    sha = os.environ.get("PANEL_SHA") or ""
+    if not (tok and repo and sha):
         return
     try:
-        path = os.path.join(root, "PANEL_URL.txt")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("%s\n" % url)
-            f.write("LOGIN: %s / %s\n" % (USER, PASS))
-            f.write("AT: %s UTC\n" % time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()))
-            f.write("NOTE: ye URL sirf is run ke chalne tak live hai.\n")
-        run = lambda *a: subprocess.run(a, cwd=root, capture_output=True, timeout=60)
-        run("git", "add", "PANEL_URL.txt")
-        run("git", "-c", "user.name=nexvo-bot", "-c", "user.email=bot@users.noreply.github.com",
-            "commit", "-m", "panel: live URL + login")
-        run("git", "pull", "--rebase", "--quiet")
-        out = run("git", "push", "--quiet")
-        print("[i] PANEL_URL.txt push:", "ok" if out.returncode == 0 else out.stderr[-120:], flush=True)
+        body = json.dumps({"state": state, "context": "nexvo-panel",
+                           "description": str(desc)[:135]}).encode()
+        req = urllib.request.Request(
+            "https://api.github.com/repos/%s/statuses/%s" % (repo, sha),
+            data=body, method="POST",
+            headers={"Authorization": "Bearer " + tok,
+                     "Accept": "application/vnd.github+json",
+                     "Content-Type": "application/json",
+                     "User-Agent": "nexvo-panel"})
+        urllib.request.urlopen(req, timeout=12).read()
     except Exception as exc:
-        print("[i] PANEL_URL.txt push fail:", str(exc)[:100], flush=True)
+        print("[i] gh_status fail:", str(exc)[:80], flush=True)
 
 
 def publish(url: str) -> None:
@@ -298,10 +292,11 @@ def main():
     token = login()
     log("login:", "ok" if token else "FAIL")
 
+    gh_status("boot ok, tunnel ban raha hai...")
     url = start_tunnel()
     if url:
         publish(url)
-        publish_to_repo(url)
+        gh_status("LIVE %s | %s / %s" % (url, USER, PASS))
         log("tunnel:", url)
     else:
         log("tunnel: nahi bana (panel local 127.0.0.1:%d par hai)" % port)
@@ -332,6 +327,7 @@ def main():
         srv.server_close()
     except Exception:
         pass
+    gh_status("chunk end (URL band) %s" % time.strftime("%H:%M UTC", time.gmtime()))
     log("chunk end | rounds=%d | ran %d min" % (rounds, int((time.time() - t_start) // 60)))
     return 0
 
