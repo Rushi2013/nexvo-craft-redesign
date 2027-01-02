@@ -20,6 +20,11 @@ on:
   schedule:
     - cron: "0 */5 * * *"      # har 5 ghante
   workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Kitne minute ka chunk (test ke liye 2-5 daalo, normal 325)"
+        required: false
+        default: "325"
 
 concurrency:
   group: nexvo-panel
@@ -34,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
-      CHUNK_SECONDS: "19500"          # 5h25m
+      CHUNK_SECONDS: ${{ github.event.inputs.minutes && fromJSON(github.event.inputs.minutes) * 60 || 19500 }}
       NEXVO_DATA_DIR: ${{ github.workspace }}/data
       CRAFTLAND_USER: admin
       CRAFTLAND_PASS: ${{ secrets.CRAFTLAND_PASS }}
