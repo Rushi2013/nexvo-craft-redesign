@@ -2560,6 +2560,21 @@ class UIHandler(BaseHTTPRequestHandler):
         if not self._is_authed():
             self._send_json(401, {"ok": False, "error": "Unauthorized"})
             return
+        if parsed.path == "/api/maps":
+            _mp = os.path.join(DATA_DIR, "maps.json")
+            _codes = []
+            try:
+                with open(_mp, "r", encoding="utf-8") as _f:
+                    _codes = json.load(_f).get("codes") or []
+            except Exception:
+                _codes = list(MAPS_FALLBACK)
+            try:
+                _running = bool(CONTROLLER.maps_payload().get("running"))
+            except Exception:
+                _running = False
+            self._send_json(200, {"ok": True, "codes": _codes, "running": _running,
+                                  "match_time": int(os.environ.get("MATCH_TIME") or 10)})
+            return
 
         if parsed.path == "/api/status":
             _st = CONTROLLER.get_status()
@@ -2633,6 +2648,25 @@ class UIHandler(BaseHTTPRequestHandler):
         if not self._is_authed():
             self._send_json(401, {"ok": False, "error": "Unauthorized"})
             return
+        if parsed.path == "/api/maps":
+            _raw = body.get("codes", body.get("maps", ""))
+            if isinstance(_raw, str):
+                _codes = [c.strip() for c in re.split(r"[\s,]+", _raw) if c.strip()]
+            else:
+                _codes = [str(c).strip() for c in (_raw or []) if str(c).strip()]
+            _codes = [c if c.startswith("#") else "#" + c for c in _codes]
+            if not _codes:
+                self._send_json(400, {"ok": False, "message": "Koi map code nahi mila — ek line me ek code daalo"})
+                return
+            try:
+                with open(os.path.join(DATA_DIR, "maps.json"), "w", encoding="utf-8") as _f:
+                    json.dump({"codes": _codes, "updated": time.time()}, _f, indent=2)
+                CONTROLLER.push_log(f"[i] {len(_codes)} map codes save hue (panel se)")
+                self._send_json(200, {"ok": True, "count": len(_codes), "codes": _codes})
+            except Exception as _e:
+                self._send_json(500, {"ok": False, "message": str(_e)[:150]})
+            return
+
 
         if parsed.path in ("/api/guild/join", "/api/g/guild/join",
                            "/api/guild/verify", "/api/g/guild/verify"):

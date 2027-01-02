@@ -1,4 +1,4 @@
-import os, urllib.request, urllib.error, json, pathlib, time, sys, collections
+import os, re, urllib.request, urllib.error, json, pathlib, time, sys, collections
 
 # Panel URL + login env se override ho sakte hain (web server / GitHub Actions).
 # Default wahi hai jo APK ke andar tha, is liye app par koi asar nahi.
@@ -7,6 +7,24 @@ PANEL_USER = os.environ.get('CRAFTLAND_USER') or 'admin'
 PANEL_PASS = os.environ.get('CRAFTLAND_PASS') or 'craftland123'
 ORIG = pathlib.Path(r'C:\Users\pc\Downloads\Telegram Desktop\CRAFTLAND_WEB\CRAFTLAND_WEB\CRAFTLAND_WEB\CRAFTLAND_WEB')
 SRC = pathlib.Path(r'C:\Users\pc\Documents\Default Project\CRAFTLAND_WEB')
+def _load_maps():
+    """Map codes panel (/api/maps) ya env se; warna built-in list."""
+    env_codes = os.environ.get("MAP_CODES") or ""
+    if env_codes.strip():
+        return [c for c in re.split(r"[\s,]+", env_codes.strip()) if c.startswith("#") or c]
+    import json as _json
+    base = os.environ.get("NEXVO_DATA_DIR") or os.path.dirname(os.path.abspath(__file__))
+    try:
+        with open(os.path.join(base, "maps.json"), "r", encoding="utf-8") as f:
+            d = _json.load(f)
+        codes = [str(c).strip() for c in (d.get("codes") or []) if str(c).strip()]
+        if codes:
+            return codes
+    except Exception:
+        pass
+    return None
+
+
 MAPS = [
     '#V28H3O',
     '#Q34J04',
@@ -44,8 +62,11 @@ MAPS = [
     '#R06Z1H',
     '#FREEFIRE09ED9B8577F7CF004FCC8BC5448194F3Q524',
 ]
-MATCH_TIME = 10
-GAP_BETWEEN_MAPS = 12
+MATCH_TIME = int(os.environ.get('MATCH_TIME') or 10)
+_PANEL_MAPS = _load_maps()
+if _PANEL_MAPS:
+    MAPS = _PANEL_MAPS
+GAP_BETWEEN_MAPS = int(os.environ.get('GAP_BETWEEN_MAPS') or 12)
 
 TOK = None
 

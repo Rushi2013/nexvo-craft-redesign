@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NEXVO MODS — Farm Control</title>
+<style>
+  :root{
+    --bg:#0b0b0d; --card:#141417; --line:#26262b; --text:#f2f2f4; --muted:#9b9ba4;
+    --gold:#e9c46a; --gold2:#f4a261; --green:#3ddc97; --red:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#1b1a17 0%,var(--bg) 60%);
+       color:var(--text);font:14px/1.45 -apple-system,Inter,system-ui,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:960px;margin:0 auto;padding:18px 16px 60px}
+  header{display:flex;align-items:center;gap:12px;margin:6px 0 16px}
+  .logo{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;
+        background:linear-gradient(135deg,var(--gold),var(--gold2));color:#1a1a1a;font-weight:800}
+  h1{font-size:17px;margin:0;letter-spacing:.5px}
+  .sub{color:var(--muted);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase}
+  .pill{margin-left:auto;padding:7px 12px;border-radius:999px;font-size:12px;font-weight:700;
+        background:#1d1d21;border:1px solid var(--line);color:var(--muted)}
+  .pill.run{background:linear-gradient(135deg,var(--gold),var(--gold2));color:#1a1a1a;border:0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:14px}
+  .card h2{font-size:12px;margin:0 0 10px;color:var(--muted);letter-spacing:.16em;text-transform:uppercase}
+  textarea,input{width:100%;background:#0f0f12;border:1px solid var(--line);border-radius:12px;
+        color:var(--text);padding:12px;font-size:13px;font-family:ui-monospace,Menlo,monospace}
+  textarea{min-height:132px;resize:vertical}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+  button{flex:1 1 140px;padding:13px 14px;border-radius:12px;border:1px solid var(--line);
+        background:#1c1c20;color:var(--text);font-weight:700;font-size:13px;cursor:pointer}
+  button.primary{background:linear-gradient(135deg,var(--gold),var(--gold2));color:#1a1a1a;border:0}
+  button.danger{background:#2a1618;color:#ffb3b3;border-color:#5a2a2e}
+  button:active{transform:translateY(1px)}
+  .hint{color:var(--muted);font-size:11.5px;margin-top:8px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  @media(max-width:620px){.grid2{grid-template-columns:1fr}}
+  #logs{background:#0a0a0c;border:1px solid var(--line);border-radius:12px;padding:12px;
+        height:300px;overflow:auto;font-family:ui-monospace,Menlo,monospace;font-size:11.5px;
+        color:#cfcfd6;white-space:pre-wrap}
+  .links a{color:var(--gold);text-decoration:none;font-size:12.5px;margin-right:14px}
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1d1d21;
+        border:1px solid var(--line);padding:12px 16px;border-radius:12px;font-size:13px;
+        opacity:0;pointer-events:none;transition:.2s}
+  .toast.on{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">N</div>
+    <div>
+      <h1>NEXVO MODS</h1>
+      <div class="sub">Craftland Farm · Likes · Live Control</div>
+    </div>
+    <div class="pill" id="status">IDLE</div>
+  </header>
+
+  <div class="card links">
+    <a href="/">← Accounts</a><a href="/farm.html">Farm control</a>
+  </div>
+
+  <div class="card">
+    <h2>1 · Craftland map codes</h2>
+    <textarea id="codes" placeholder="#V28H3O&#10;#Q34J04&#10;#FREEFIRE3CD53102DB4B27F23D0FAE2844A39493Q984"></textarea>
+    <div class="hint">Ek line me ek code. Save karte hi bot inhi maps par jayega (jo tumne daala wahi, built-in list nahi).</div>
+    <div class="row">
+      <button id="save">Save codes</button>
+      <button class="primary" id="start">Start farm</button>
+      <button class="danger" id="stop">Stop farm</button>
+    </div>
+    <div class="grid2" style="margin-top:10px">
+      <div>
+        <div class="hint">Match time (sec)</div>
+        <input id="mtime" type="number" value="10" min="5" max="600" />
+      </div>
+      <div>
+        <div class="hint">Map gap (sec)</div>
+        <input id="mgap" type="number" value="12" min="0" max="600" />
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2 · Profile likes</h2>
+    <div class="grid2">
+      <div>
+        <div class="hint">Target in-game UID</div>
+        <input id="likeUid" inputmode="numeric" placeholder="8804331104" />
+      </div>
+      <div>
+        <div class="hint">Likes (10 ke multiples)</div>
+        <input id="likeCount" type="number" value="10" min="10" step="10" />
+      </div>
+    </div>
+    <div class="row">
+      <button class="primary" id="likeStart">Send likes</button>
+      <button class="danger" id="likeStop">Stop likes</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3 · Live logs</h2>
+    <div id="logs">Abhi koi log nahi…</div>
+    <div class="row">
+      <button id="clear">Clear logs</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const S = { token: "", since: 0, timer: null };
+
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('on');
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('on'), 2200);
+}
+
+async function api(path, opts){
+  opts = opts || {};
+  const headers = Object.assign({'Content-Type':'application/json'}, opts.headers || {});
+  if (S.token) headers['X-Auth-Token'] = S.token;
+  const r = await fetch(path, {method: opts.method || 'GET', headers,
+                               body: opts.body ? JSON.stringify(opts.body) : undefined});
+  let j = {};
+  try { j = await r.json(); } catch(e) {}
+  if (r.status === 401) { await login(); return api(path, opts); }
+  return {code: r.status, data: j};
+}
+
+function loginUI(){
+  return new Promise(resolve => {
+    const u = prompt('Panel username', 'admin');
+    if (u === null) { resolve(false); return; }
+    const p = prompt('Panel password', '');
+    if (p === null) { resolve(false); return; }
+    fetch('/api/login', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({username:u, password:p})})
+      .then(r => r.json())
+      .then(j => {
+        if (j && j.token) { S.token = j.token; localStorage.setItem('nx_token', j.token);
+                            toast('Login ok'); resolve(true); }
+        else { toast('Login fail'); resolve(false); }
+      }).catch(()=>resolve(false));
+  });
+}
+
+async function login(){
+  try { S.token = localStorage.getItem('nx_token') || ''; } catch(e){ S.token = ''; }
+  if (S.token) return true;
+  return await loginUI();
+}
+
+async function loadCodes(){
+  const {data} = await api('/api/maps');
+  const el = document.getElementById('codes');
+  if (data && data.codes && data.codes.length) el.value = data.codes.join('\n');
+  if (data && data.match_time) document.getElementById('mtime').value = data.match_time;
+}
+
+async function refresh(){
+  const {data} = await api('/api/status');
+  const st = document.getElementById('status');
+  const run = !!(data && (data.running || data.maps_running));
+  st.textContent = run ? 'RUNNING' : 'IDLE';
+  st.className = 'pill' + (run ? ' run' : '');
+  const lr = data && data.like ? data.like.running : false;
+  if (lr) { st.textContent = 'LIKES'; st.className = 'pill run'; }
+}
+
+async function pullLogs(){
+  const {data} = await api('/api/logs?since=' + S.since);
+  if (!data) return;
+  const box = document.getElementById('logs');
+  if (data.logs && data.logs.length){
+    if (box.textContent.startsWith('Abhi koi log')) box.textContent = '';
+    data.logs.forEach(l => { box.textContent += (l.line || l.msg || JSON.stringify(l)) + '\n'; });
+    box.scrollTop = box.scrollHeight;
+  }
+  if (typeof data.next === 'number') S.since = data.next;
+}
+
+function codesList(){
+  return document.getElementById('codes').value
+    .split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+}
+
+document.getElementById('save').onclick = async () => {
+  const codes = codesList();
+  if (!codes.length) { toast('Pehle map code daalo'); return; }
+  const {code, data} = await api('/api/maps', {method:'POST', body:{codes}});
+  toast(code === 200 ? ('Saved ' + data.count + ' codes') : (data.message || 'Save fail'));
+};
+
+document.getElementById('start').onclick = async () => {
+  const codes = codesList();
+  if (codes.length) await api('/api/maps', {method:'POST', body:{codes}});
+  const {code, data} = await api('/api/control/start', {method:'POST', body:{}});
+  toast(data && data.message ? data.message : ('start ' + code));
+  refresh(); pullLogs();
+};
+
+document.getElementById('stop').onclick = async () => {
+  const {data} = await api('/api/control/stop', {method:'POST', body:{}});
+  toast(data && data.message ? data.message : 'stopped');
+  refresh();
+};
+
+document.getElementById('likeStart').onclick = async () => {
+  const uid = document.getElementById('likeUid').value.trim();
+  const n = parseInt(document.getElementById('likeCount').value || '10', 10);
+  if (!/^\d+$/.test(uid)) { toast('Target ka in-game UID daalo (digits)'); return; }
+  const {data} = await api('/api/like/start', {method:'POST',
+      body:{target_uid: uid, likes: n, region:'IND', include_others:true}});
+  toast(data && data.message ? data.message : 'like start fail');
+  refresh();
+};
+
+document.getElementById('likeStop').onclick = async () => {
+  await api('/api/like/stop', {method:'POST', body:{}});
+  toast('likes stop'); refresh();
+};
+
+document.getElementById('clear').onclick = async () => {
+  await api('/api/logs/clear', {method:'POST', body:{}});
+  document.getElementById('logs').textContent = 'Abhi koi log nahi…';
+  S.since = 0;
+};
+
+(async function boot(){
+  await login();
+  await loadCodes();
+  await refresh();
+  await pullLogs();
+  S.timer = setInterval(async () => { await refresh(); await pullLogs(); }, 2500);
+})();
+</script>
+</body>
+</html>
