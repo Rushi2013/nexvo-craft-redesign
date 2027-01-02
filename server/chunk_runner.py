@@ -142,6 +142,35 @@ def stop_tunnel():
     _tunnel["proc"] = None
 
 
+def publish_to_repo(url: str) -> None:
+    """URL + login ko repo me PANEL_URL.txt par commit karo (Actions se).
+
+    Isse URL kahin bhi se padha ja sakta hai (GitHub file) — log download ki
+    zarurat nahi. Sirf Actions ke andar chalta hai (GITHUB_WORKSPACE set ho).
+    """
+    if os.environ.get("PUBLISH_URL_REPO", "1").strip().lower() in ("0", "false", "no", "off"):
+        return
+    root = os.environ.get("GITHUB_WORKSPACE") or ""
+    if not root or not os.path.isdir(os.path.join(root, ".git")):
+        return
+    try:
+        path = os.path.join(root, "PANEL_URL.txt")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("%s\n" % url)
+            f.write("LOGIN: %s / %s\n" % (USER, PASS))
+            f.write("AT: %s UTC\n" % time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()))
+            f.write("NOTE: ye URL sirf is run ke chalne tak live hai.\n")
+        run = lambda *a: subprocess.run(a, cwd=root, capture_output=True, timeout=60)
+        run("git", "add", "PANEL_URL.txt")
+        run("git", "-c", "user.name=nexvo-bot", "-c", "user.email=bot@users.noreply.github.com",
+            "commit", "-m", "panel: live URL + login")
+        run("git", "pull", "--rebase", "--quiet")
+        out = run("git", "push", "--quiet")
+        print("[i] PANEL_URL.txt push:", "ok" if out.returncode == 0 else out.stderr[-120:], flush=True)
+    except Exception as exc:
+        print("[i] PANEL_URL.txt push fail:", str(exc)[:100], flush=True)
+
+
 def publish(url: str) -> None:
     """URL + login ko GitHub job summary me likho (user wahin se khol sakta hai)."""
     if not url:
@@ -272,6 +301,7 @@ def main():
     url = start_tunnel()
     if url:
         publish(url)
+        publish_to_repo(url)
         log("tunnel:", url)
     else:
         log("tunnel: nahi bana (panel local 127.0.0.1:%d par hai)" % port)

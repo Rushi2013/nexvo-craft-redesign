@@ -34,7 +34,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write      # PANEL_URL.txt commit karne ke liye
   actions: read
 
 jobs:
@@ -98,7 +98,10 @@ jobs:
         run: |
           set -e
           SECS=19500                      # 5h25m (schedule)
-          if [ "${{ github.event_name }}" = "push" ]; then SECS=150; fi
+          if [ "${{ github.event_name }}" = "push" ]; then
+            SECS=150
+            git log -1 --format=%s | grep -q '\[long\]' && SECS=19500   # long test run
+          fi
           if [ -n "${{ github.event.inputs.minutes }}" ]; then SECS=$((${{ github.event.inputs.minutes }} * 60)); fi
           export CHUNK_SECONDS=$SECS
           echo "chunk: ${CHUNK_SECONDS}s"
