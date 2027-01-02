@@ -91,42 +91,9 @@ def _banner(port: int) -> None:
     sys.stdout.flush()
 
 
-import urllib.parse
+from site_handler import make_handler
 
-
-class PanelHandler(ui_server.UIHandler):
-    """UIHandler + website ke extra pages (farm.html) serve karta hai."""
-
-    WEB_PAGES = {"/farm": "farm.html", "/farm.html": "farm.html"}
-
-    def do_GET(self):                      # noqa: N802 (http.server API)
-        try:
-            path = urllib.parse.urlparse(self.path).path
-        except Exception:
-            path = self.path
-        name = self.WEB_PAGES.get(path)
-        if name:
-            self._serve_page(name)
-            return
-        super().do_GET()
-
-    def _serve_page(self, name: str) -> None:
-        full = os.path.join(WEB_DIR, name)
-        if not os.path.isfile(full):
-            self.send_error(404, "Not found")
-            return
-        try:
-            with open(full, "rb") as fh:
-                body = fh.read()
-        except OSError:
-            self.send_error(500, "Read error")
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+PanelHandler = make_handler(ui_server.UIHandler, WEB_DIR)
 
 
 def main() -> None:

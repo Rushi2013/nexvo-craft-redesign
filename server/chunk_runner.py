@@ -262,11 +262,12 @@ def main():
 
     import ui_server
     ui_server.BASE_DIR = WEB_DIR
+    import site_handler
+    handler = site_handler.make_handler(ui_server.UIHandler, WEB_DIR)
     srv, port = None, PORT
     for _ in range(12):
         try:
-            srv = ui_server.ReusableThreadingHTTPServer(("127.0.0.1", port),
-                                                       ui_server.UIHandler)
+            srv = ui_server.ReusableThreadingHTTPServer(("127.0.0.1", port), handler)
             break
         except OSError:
             port += 1
