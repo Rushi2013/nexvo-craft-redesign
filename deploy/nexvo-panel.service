@@ -1,0 +1,25 @@
+# /etc/systemd/system/nexvo-panel.service
+# install:  sudo cp deploy/nexvo-panel.service /etc/systemd/system/
+#           sudo systemctl daemon-reload && sudo systemctl enable --now nexvo-panel
+[Unit]
+Description=NEXVO MODS web panel (24x7 engine)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nexvo
+WorkingDirectory=/opt/nexvo
+Environment=PORT=8765
+Environment=HOST=127.0.0.1
+Environment=NEXVO_DATA_DIR=/opt/nexvo/data
+Environment=CRAFTLAND_USER=admin
+Environment=CRAFTLAND_PASS=CHANGE_ME_STRONG_PASSWORD
+Environment=CRAFTLAND_JWT_AUTOCHECK=0
+# crash ho to khud restart — phone/laptop/browser ka koi role nahi
+Restart=always
+RestartSec=5
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

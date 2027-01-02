@@ -1,0 +1,16 @@
+# ~/.cloudflared/config.yml  (Cloudflare Tunnel — public HTTPS URL, free)
+#
+# 1) cloudflared tunnel login
+# 2) cloudflared tunnel create nexvo
+# 3) cloudflared tunnel route dns nexvo panel.yourdomain.com
+# 4) cloudflared tunnel run nexvo      (ya: sudo cloudflared service install)
+#
+# Tunnel ka faida: panel ghar ke PC / phone / VPS par chalta rahega,
+# browser kahin se bhi khole — band karne se process nahi rukta.
+tunnel: nexvo
+credentials-file: /root/.cloudflared/<TUNNEL-ID>.json
+
+ingress:
+  - hostname: panel.yourdomain.com
+    service: http://127.0.0.1:8765
+  - service: http_status:404

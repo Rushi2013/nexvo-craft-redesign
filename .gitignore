@@ -2,3 +2,8 @@
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Panel runtime data (accounts + logs NEVER commit)
+data/
+*.session
+proxy_list_real.txt

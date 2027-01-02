@@ -1,0 +1,1696 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#05061a" />
+  <title>Nexvo Mods — Account Manager</title>
+  <style>
+    /* ============================================================
+       NEXVO MODS — Account Manager UI
+       Self-contained: zero external requests (works fully offline).
+       Themes: dark (default) / light / blue / purple
+       ============================================================ */
+    :root{
+      --r-lg:22px; --r-md:16px; --r-sm:12px;
+      --ease:cubic-bezier(.22,1,.36,1);
+      --font:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+      --mono:ui-monospace,SFMono-Regular,'JetBrains Mono',Menlo,monospace;
+      --safe-b:env(safe-area-inset-bottom,0px);
+      --safe-t:env(safe-area-inset-top,0px);
+    }
+    html[data-theme="dark"]{
+      --bg-1:#05061a; --bg-2:#0a0f2e; --bg-3:#120a2e;
+      --glow-a:rgba(59,109,255,.55); --glow-b:rgba(124,58,237,.50); --glow-c:rgba(34,211,238,.22);
+      --panel:rgba(16,23,56,.72); --panel-solid:#0d1430; --panel-2:rgba(255,255,255,.045);
+      --line:rgba(106,128,255,.18); --line-2:rgba(106,128,255,.30);
+      --text:#ffffff; --muted:#93a7e8; --dim:#6f81bd;
+      --accent-1:#3b6dff; --accent-2:#7c3aed; --accent-grad:linear-gradient(100deg,#3b6dff,#7c3aed);
+      --on-accent:#ffffff;
+      --green:#22c55e; --green-soft:rgba(34,197,94,.14);
+      --red:#ef4444; --red-soft:rgba(239,68,68,.14);
+      --orange:#f97316; --orange-soft:rgba(249,115,22,.14);
+      --chip:rgba(255,255,255,.05); --shadow:0 18px 46px rgba(0,0,0,.42);
+    }
+    html[data-theme="light"]{
+      --bg-1:#eef2ff; --bg-2:#f8faff; --bg-3:#e6ecff;
+      --glow-a:rgba(59,109,255,.28); --glow-b:rgba(124,58,237,.22); --glow-c:rgba(34,211,238,.20);
+      --panel:rgba(255,255,255,.92); --panel-solid:#ffffff; --panel-2:rgba(20,40,110,.035);
+      --line:rgba(28,48,120,.12); --line-2:rgba(28,48,120,.22);
+      --text:#0a1230; --muted:#5a6a95; --dim:#8592b8;
+      --accent-1:#2563eb; --accent-2:#4f46e5; --accent-grad:linear-gradient(100deg,#2563eb,#4f46e5);
+      --on-accent:#ffffff;
+      --green:#12a150; --green-soft:rgba(18,161,80,.12);
+      --red:#dc2626; --red-soft:rgba(220,38,38,.10);
+      --orange:#ea580c; --orange-soft:rgba(234,88,12,.12);
+      --chip:rgba(20,40,110,.045); --shadow:0 16px 38px rgba(30,50,120,.14);
+    }
+    html[data-theme="blue"]{
+      --bg-1:#021a45; --bg-2:#032b6d; --bg-3:#053a8f;
+      --glow-a:rgba(29,107,255,.62); --glow-b:rgba(34,211,238,.45); --glow-c:rgba(59,130,246,.30);
+      --panel:rgba(6,36,92,.66); --panel-solid:#052353; --panel-2:rgba(148,208,255,.07);
+      --line:rgba(120,200,255,.24); --line-2:rgba(120,200,255,.40);
+      --text:#eaf4ff; --muted:#a6c8ff; --dim:#7ba7e6;
+      --accent-1:#1d6bff; --accent-2:#22d3ee; --accent-grad:linear-gradient(100deg,#1d6bff,#22d3ee);
+      --on-accent:#04122b;
+      --green:#16a34a; --green-soft:rgba(22,163,74,.18);
+      --red:#ef4444; --red-soft:rgba(239,68,68,.16);
+      --orange:#f97316; --orange-soft:rgba(249,115,22,.16);
+      --chip:rgba(148,208,255,.08); --shadow:0 18px 46px rgba(0,20,60,.45);
+    }
+    html[data-theme="purple"]{
+      --bg-1:#1a0430; --bg-2:#2b0a52; --bg-3:#43096b;
+      --glow-a:rgba(168,85,247,.55); --glow-b:rgba(217,70,239,.48); --glow-c:rgba(99,102,241,.30);
+      --panel:rgba(48,12,84,.68); --panel-solid:#2b0a52; --panel-2:rgba(255,255,255,.06);
+      --line:rgba(216,150,255,.22); --line-2:rgba(216,150,255,.38);
+      --text:#ffffff; --muted:#dcb8ff; --dim:#b48ae0;
+      --accent-1:#7c3aed; --accent-2:#d946ef; --accent-grad:linear-gradient(100deg,#7c3aed,#d946ef);
+      --on-accent:#ffffff;
+      --green:#22c55e; --green-soft:rgba(34,197,94,.16);
+      --red:#ef4444; --red-soft:rgba(239,68,68,.16);
+      --orange:#fb923c; --orange-soft:rgba(251,146,60,.16);
+      --chip:rgba(255,255,255,.07); --shadow:0 18px 46px rgba(30,0,50,.5);
+    }
+
+    *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+    html,body{margin:0;padding:0;min-height:100%}
+    body{
+      font-family:var(--font); color:var(--text);
+      background:
+        radial-gradient(120% 62% at 78% -8%, var(--glow-b) 0%, transparent 62%),
+        radial-gradient(110% 58% at 8% -4%, var(--glow-a) 0%, transparent 58%),
+        radial-gradient(80% 40% at 50% 104%, var(--glow-c) 0%, transparent 66%),
+        linear-gradient(180deg, var(--bg-1) 0%, var(--bg-2) 46%, var(--bg-3) 100%);
+      background-attachment:fixed;
+      transition:background .35s var(--ease), color .25s var(--ease);
+      padding-bottom:calc(96px + var(--safe-b));
+      overflow-x:hidden;
+    }
+    .hidden{display:none !important}
+    .app{max-width:720px;margin:0 auto;padding:calc(14px + var(--safe-t)) 16px 0}
+    .page{animation:screenIn .38s var(--ease) both}
+    @keyframes screenIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+    @keyframes shake{10%,90%{transform:translateX(-2px)}30%,70%{transform:translateX(3px)}50%{transform:translateX(-4px)}}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    @keyframes pulse{0%,100%{opacity:.55}50%{opacity:1}}
+
+    /* ---------- header ---------- */
+    .head{display:flex;align-items:center;gap:12px;margin:4px 0 18px}
+    .brand-mark{
+      width:52px;height:52px;border-radius:16px;flex:0 0 auto;display:grid;place-items:center;
+      background:linear-gradient(150deg,var(--accent-1),var(--accent-2));
+      box-shadow:0 10px 26px rgba(59,109,255,.34), inset 0 1px 0 rgba(255,255,255,.35);
+      color:#fff;
+    }
+    .brand-mark svg{width:26px;height:26px}
+    .brand-text{min-width:0;flex:1 1 auto}
+    .brand-text h1{margin:0;font-size:23px;line-height:1.15;letter-spacing:-.02em;font-weight:800}
+    .brand-text p{margin:3px 0 0;font-size:13px;color:var(--muted);font-weight:500}
+    .icon-btn{
+      width:44px;height:44px;border-radius:14px;flex:0 0 auto;display:grid;place-items:center;cursor:pointer;
+      background:var(--panel);border:1px solid var(--line);color:var(--text);position:relative;
+      transition:transform .16s var(--ease),border-color .16s;
+    }
+    .icon-btn:active{transform:scale(.94)}
+    .icon-btn svg{width:20px;height:20px}
+    .icon-btn .dot{
+      position:absolute;top:9px;right:9px;width:8px;height:8px;border-radius:50%;
+      background:var(--accent-1);border:2px solid var(--panel-solid);
+    }
+    .page-title h1{margin:0;font-size:32px;font-weight:800;letter-spacing:-.03em}
+    .page-title p{margin:4px 0 0;font-size:13.5px;color:var(--muted)}
+
+    /* ---------- cards ---------- */
+    .card{
+      background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
+      box-shadow:var(--shadow);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+      padding:16px;margin-bottom:14px;
+    }
+    .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 14px}
+    .card-head h2{margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em}
+    .pill{
+      display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;
+      background:var(--panel-2);border:1px solid var(--line);color:var(--muted);
+      font-size:12px;font-weight:600;white-space:nowrap;
+    }
+    .pill.accent{color:var(--text);border-color:var(--line-2);background:linear-gradient(100deg,rgba(59,109,255,.22),rgba(124,58,237,.22))}
+
+    /* ---------- stat cards ---------- */
+    .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+    .stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);padding:13px 12px;box-shadow:var(--shadow)}
+    .stat .tile{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;margin-bottom:10px;background:var(--panel-2);border:1px solid var(--line)}
+    .stat .tile svg{width:18px;height:18px}
+    .stat.t-total .tile{color:#7aa2ff;background:rgba(59,109,255,.16);border-color:rgba(59,109,255,.30)}
+    .stat.t-online .tile{color:var(--green);background:var(--green-soft);border-color:rgba(34,197,94,.28)}
+    .stat.t-offline .tile{color:var(--red);background:var(--red-soft);border-color:rgba(239,68,68,.26)}
+    .stat .lbl{font-size:11.5px;color:var(--muted);font-weight:600;letter-spacing:.01em}
+    .stat .val{font-size:25px;font-weight:800;letter-spacing:-.02em;margin-top:2px;font-variant-numeric:tabular-nums}
+    .stat.t-online .val{color:var(--green)}
+    .stat.t-offline .val{color:var(--red)}
+
+    /* ---------- chips ---------- */
+    .chips{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+    .chip{
+      height:56px;border-radius:14px;border:1px solid var(--line);background:var(--chip);
+      color:var(--text);font:700 17px/1 var(--font);display:grid;place-items:center;cursor:pointer;
+      position:relative;transition:transform .14s var(--ease),border-color .18s,box-shadow .18s,background .18s;
+      font-variant-numeric:tabular-nums;
+    }
+    .chip:active{transform:scale(.96)}
+    .chip.is-on{
+      background:var(--accent-grad);border-color:transparent;color:var(--on-accent);
+      box-shadow:0 12px 30px rgba(59,109,255,.36);
+    }
+    .chip .tick{
+      position:absolute;top:6px;right:6px;width:16px;height:16px;border-radius:50%;
+      background:rgba(255,255,255,.92);display:none;place-items:center;color:#1b1f3a;
+    }
+    .chip.is-on .tick{display:grid}
+    .chip .tick svg{width:11px;height:11px}
+
+    /* ---------- server / region selector ---------- */
+    .srv-head{display:flex;align-items:center;justify-content:space-between;margin:16px 0 8px}
+    .srv-head b{font-size:11.5px;font-weight:800;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+    .srv-head small{font-size:11px;font-weight:700;color:var(--dim)}
+    .srv-row{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+    .srv-row::-webkit-scrollbar{display:none}
+    .srv{
+      flex:0 0 auto;min-width:76px;height:48px;padding:0 12px;border-radius:13px;
+      border:1px solid var(--line);background:var(--chip);color:var(--text);
+      font:800 13px/1.1 var(--font);display:flex;flex-direction:column;align-items:center;
+      justify-content:center;gap:2px;cursor:pointer;
+      transition:transform .14s var(--ease),background .18s,border-color .18s,box-shadow .18s;
+    }
+    .srv small{font-size:9.5px;font-weight:700;color:var(--dim);letter-spacing:.05em;text-transform:uppercase}
+    .srv:active{transform:scale(.96)}
+    .srv.is-on{background:var(--accent-grad);border-color:transparent;color:var(--on-accent);box-shadow:0 10px 26px rgba(59,109,255,.34)}
+    .srv.is-on small{color:rgba(255,255,255,.84)}
+
+    /* ---------- buttons ---------- */
+    .btn{
+      width:100%;border:0;cursor:pointer;font-family:var(--font);font-weight:700;
+      display:flex;align-items:center;justify-content:center;gap:10px;
+      border-radius:18px;height:60px;font-size:16.5px;letter-spacing:.01em;
+      transition:transform .14s var(--ease),box-shadow .18s,filter .18s;
+    }
+    .btn:active{transform:scale(.975)}
+    .btn:disabled{opacity:.55;pointer-events:none}
+    .btn svg{width:21px;height:21px;flex:0 0 auto}
+    .btn-primary{background:var(--accent-grad);color:var(--on-accent);box-shadow:0 16px 38px rgba(59,109,255,.34)}
+    .btn-ghost{background:var(--panel-2);color:var(--text);border:1px solid var(--line-2);box-shadow:none}
+    .btn-green{background:linear-gradient(100deg,#16a34a,#22c55e);color:#04180c;box-shadow:0 16px 38px rgba(34,197,94,.30)}
+    .btn-red{background:linear-gradient(100deg,#dc2626,#ef4444);color:#fff;box-shadow:0 16px 38px rgba(239,68,68,.30)}
+    .btn .spacer{flex:1 1 auto}
+    .btn .chev{opacity:.75;width:18px;height:18px}
+    .btn-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .btn-sm{height:46px;border-radius:14px;font-size:13.5px;gap:7px}
+    .btn-sm svg{width:17px;height:17px}
+
+    /* ---------- progress ---------- */
+    .gen-card{position:relative;overflow:hidden}
+    .gen-top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+    .gen-ico{
+      width:44px;height:44px;border-radius:14px;display:grid;place-items:center;flex:0 0 auto;
+      background:linear-gradient(150deg,var(--accent-1),var(--accent-2));color:#fff;
+      box-shadow:0 10px 24px rgba(59,109,255,.32);
+    }
+    .gen-ico svg{width:22px;height:22px;animation:spin 3.2s linear infinite}
+    .gen-top .t{flex:1 1 auto;min-width:0}
+    .gen-top .t b{display:block;font-size:15.5px;font-weight:700}
+    .gen-top .t small{display:block;color:var(--muted);font-size:12px;margin-top:3px}
+    .btn-stop{
+      flex:0 0 auto;height:44px;padding:0 16px;border-radius:13px;border:0;cursor:pointer;
+      background:linear-gradient(100deg,#b91c1c,#ef4444);color:#fff;font:700 13.5px var(--font);
+      display:inline-flex;align-items:center;gap:8px;box-shadow:0 10px 22px rgba(239,68,68,.28);
+    }
+    .btn-stop svg{width:15px;height:15px}
+    .bar{height:9px;border-radius:999px;background:var(--panel-2);overflow:hidden;border:1px solid var(--line)}
+    .bar > i{display:block;height:100%;width:0%;border-radius:999px;background:var(--accent-grad);transition:width .5s var(--ease)}
+    .gen-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:11px;font-size:12.5px;color:var(--muted)}
+    .gen-foot b{color:var(--text);font-weight:700;font-variant-numeric:tabular-nums}
+    .gen-err{color:var(--red);font-size:12px;margin-top:9px;word-break:break-word}
+
+    /* ---------- inline field ---------- */
+    .field{display:flex;align-items:center;gap:10px;background:var(--panel-2);border:1px solid var(--line);border-radius:14px;padding:0 14px;height:52px;margin-bottom:12px}
+    .field svg{width:18px;height:18px;color:var(--muted);flex:0 0 auto}
+    .field input{
+      flex:1 1 auto;min-width:0;background:transparent;border:0;outline:0;color:var(--text);
+      font:600 14px var(--mono);letter-spacing:.01em;height:100%;
+    }
+    .field input::placeholder{color:var(--dim);font-weight:500}
+    .field .clr{background:transparent;border:0;color:var(--dim);cursor:pointer;display:grid;place-items:center;padding:4px}
+    .field .clr svg{width:16px;height:16px}
+
+    /* ---------- footer stats ---------- */
+    .mini-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px}
+    .mini{display:flex;align-items:center;gap:11px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);padding:13px;box-shadow:var(--shadow)}
+    .mini .tile{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;background:var(--panel-2);border:1px solid var(--line);color:var(--accent-1);flex:0 0 auto}
+    .mini .tile svg{width:18px;height:18px}
+    .mini small{display:block;color:var(--muted);font-size:11.5px;font-weight:600}
+    .mini b{display:block;font-size:18px;font-weight:800;letter-spacing:-.01em;margin-top:2px;font-variant-numeric:tabular-nums}
+
+    /* ---------- accounts ---------- */
+    .acc-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+    .acc-card{padding:14px;display:flex;gap:12px;align-items:flex-start}
+    .avatar{
+      width:46px;height:46px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;
+      font-weight:800;font-size:19px;color:#fff;position:relative;
+      background:linear-gradient(150deg,var(--accent-1),var(--accent-2));
+      box-shadow:0 8px 20px rgba(59,109,255,.28);
+    }
+    .avatar .st{position:absolute;right:-1px;bottom:-1px;width:13px;height:13px;border-radius:50%;border:2.5px solid var(--panel-solid)}
+    .avatar .st.on{background:var(--green)} .avatar .st.off{background:var(--dim)}
+    .acc-main{flex:1 1 auto;min-width:0}
+    .acc-name{font-size:15.5px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .acc-sub{display:flex;align-items:center;gap:8px;margin-top:5px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+    .acc-sub .dot2{width:7px;height:7px;border-radius:50%;background:var(--green)}
+    .acc-sub .dot2.off{background:var(--dim)}
+    .tag{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:7px;border:1px solid var(--line);background:var(--panel-2);font-size:11px;font-weight:600;color:var(--muted)}
+    .acc-btns{display:flex;flex-direction:column;gap:7px;flex:0 0 auto}
+    .b-pill{
+      height:36px;padding:0 12px;border-radius:11px;border:1px solid transparent;cursor:pointer;
+      font:700 12px var(--font);display:inline-flex;align-items:center;gap:6px;justify-content:center;
+      white-space:nowrap;
+    }
+    .b-pill svg{width:14px;height:14px}
+    .b-stop{background:var(--orange-soft);border-color:rgba(249,115,22,.35);color:var(--orange)}
+    .b-del{background:var(--red-soft);border-color:rgba(239,68,68,.35);color:var(--red)}
+    .b-start{background:var(--green-soft);border-color:rgba(34,197,94,.35);color:var(--green)}
+    .acc-stats{display:flex;gap:18px;margin-top:11px;padding-top:11px;border-top:1px solid var(--line)}
+    .acc-stats div{font-size:11.5px;color:var(--muted)}
+    .acc-stats b{display:block;color:var(--text);font-size:14px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+    .pager{display:flex;align-items:center;gap:10px;margin-top:4px}
+    .pager button{
+      height:46px;padding:0 16px;border-radius:14px;border:1px solid var(--line-2);background:var(--panel-2);
+      color:var(--text);font:700 13.5px var(--font);display:inline-flex;align-items:center;gap:7px;cursor:pointer;
+    }
+    .pager button:disabled{opacity:.4}
+    .pager .info{flex:1 1 auto;text-align:center;font-size:13px;color:var(--muted);font-weight:600}
+    .pager .info b{color:var(--text)}
+    .pager-note{text-align:center;font-size:11.5px;color:var(--dim);margin-top:9px}
+    .empty{text-align:center;padding:34px 16px;color:var(--muted)}
+    .empty svg{width:44px;height:44px;opacity:.5;margin-bottom:10px}
+    .empty p{margin:0;font-size:13.5px}
+
+    /* ---------- settings ---------- */
+    .row{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}
+    .row:last-child{border-bottom:0;padding-bottom:2px}
+    .row:first-of-type{padding-top:2px}
+    .row .tile{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;flex:0 0 auto;background:var(--panel-2);border:1px solid var(--line)}
+    .row .tile svg{width:19px;height:19px}
+    .row .txt{flex:1 1 auto;min-width:0}
+    .row .txt b{display:block;font-size:14.5px;font-weight:700}
+    .row .txt small{display:block;font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.35}
+    .row.ro{background:transparent}
+    .allow{
+      height:38px;padding:0 16px;border-radius:11px;border:1px solid var(--line-2);background:var(--panel-2);
+      color:var(--text);font:700 12.5px var(--font);cursor:pointer;white-space:nowrap;
+    }
+    .allow.ok{border-color:rgba(34,197,94,.4);background:var(--green-soft);color:var(--green)}
+    .switch{
+      width:52px;height:30px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line-2);
+      position:relative;cursor:pointer;flex:0 0 auto;transition:background .2s;
+    }
+    .switch i{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .2s var(--ease);box-shadow:0 2px 6px rgba(0,0,0,.3)}
+    .switch.on{background:linear-gradient(100deg,#2563eb,#3b82f6);border-color:transparent}
+    .switch.on i{transform:translateX(22px)}
+    .themes{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;text-align:center}
+    .swatch{background:transparent;border:0;padding:0;cursor:pointer;font-family:var(--font)}
+    .swatch .ring{
+      width:100%;aspect-ratio:1;border-radius:50%;position:relative;display:grid;place-items:center;
+      border:2px solid transparent;transition:border-color .2s,transform .16s var(--ease);
+    }
+    .swatch:active .ring{transform:scale(.94)}
+    .swatch .ring > span{position:absolute;inset:6px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
+    .swatch[data-theme="dark"] .ring > span{background:linear-gradient(150deg,#0a1030,#241b52)}
+    .swatch[data-theme="light"] .ring > span{background:linear-gradient(150deg,#ffffff,#dbe4ff)}
+    .swatch[data-theme="blue"] .ring > span{background:linear-gradient(150deg,#1d6bff,#22d3ee)}
+    .swatch[data-theme="purple"] .ring > span{background:linear-gradient(150deg,#7c3aed,#d946ef)}
+    .swatch .check{
+      position:absolute;right:0;bottom:0;width:22px;height:22px;border-radius:50%;display:none;place-items:center;
+      background:var(--accent-1);border:2px solid var(--panel-solid);color:#fff;
+    }
+    .swatch .check svg{width:12px;height:12px}
+    .swatch.is-on .ring{border-color:var(--accent-1)}
+    .swatch.is-on .check{display:grid}
+    .swatch small{display:block;margin-top:9px;font-size:12.5px;font-weight:600;color:var(--muted)}
+    .swatch.is-on small{color:var(--text)}
+    .social{display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit}
+    .ig{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;flex:0 0 auto;
+        background:linear-gradient(135deg,#f58529,#dd2a7b 55%,#8134af);color:#fff}
+    .ig svg{width:21px;height:21px}
+    .ver{display:flex;align-items:center;gap:12px}
+    .ver b{font-size:14px}
+    .ver .badge{margin-left:auto;padding:6px 12px;border-radius:9px;background:var(--panel-2);border:1px solid var(--line);font:700 12px var(--mono);color:var(--muted)}
+
+    /* ---------- tabbar ---------- */
+    .tabbar{
+      position:fixed;left:0;right:0;bottom:0;z-index:40;
+      padding:8px 14px calc(8px + var(--safe-b));
+      background:linear-gradient(180deg, rgba(5,6,26,0) 0%, var(--panel-solid) 34%);
+      border-top:1px solid var(--line);
+      backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+    }
+    html[data-theme="light"] .tabbar{background:linear-gradient(180deg, rgba(255,255,255,0) 0%, #ffffff 34%)}
+    .tabs{max-width:720px;margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+    .tab{
+      border:0;background:transparent;cursor:pointer;color:var(--muted);
+      display:flex;flex-direction:column;align-items:center;gap:5px;
+      padding:8px 0 6px;border-radius:14px;font:600 11.5px var(--font);transition:color .18s,background .18s;
+    }
+    .tab svg{width:22px;height:22px}
+    .tab.is-on{color:var(--on-accent);background:var(--accent-grad);box-shadow:0 10px 26px rgba(59,109,255,.30)}
+    .tab:active{transform:scale(.97)}
+
+    /* ---------- modal ---------- */
+    .modal-wrap{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center}
+    .backdrop{position:absolute;inset:0;background:rgba(3,4,16,.62);backdrop-filter:blur(3px);animation:fadeIn .22s var(--ease) both}
+    @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+    .sheet{
+      position:relative;width:100%;max-width:520px;margin:0 10px calc(12px + var(--safe-b));
+      background:var(--panel-solid);border:1px solid var(--line-2);border-radius:26px;padding:20px;
+      box-shadow:0 -18px 60px rgba(0,0,0,.5);animation:sheetIn .3s var(--ease) both;
+    }
+    @keyframes sheetIn{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+    .sheet-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:6px}
+    .sheet-ico{width:46px;height:46px;border-radius:15px;display:grid;place-items:center;flex:0 0 auto;
+      background:linear-gradient(150deg,var(--accent-1),var(--accent-2));color:#fff}
+    .sheet-ico svg{width:22px;height:22px}
+    .sheet-head h3{margin:0;font-size:19px;font-weight:800;letter-spacing:-.02em}
+    .sheet-head p{margin:4px 0 0;font-size:13px;color:var(--muted)}
+    .sheet .lbl{display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin:16px 0 8px}
+    .sheet .hint{font-size:11.5px;color:var(--dim);margin-top:9px}
+    .sheet .btn-row{margin-top:18px}
+    .file-drop{
+      border:2px dashed var(--line-2);border-radius:18px;padding:26px 16px;text-align:center;cursor:pointer;
+      background:var(--panel-2);transition:border-color .18s,background .18s;
+    }
+    .file-drop:active{background:var(--chip)}
+    .file-drop .ico{width:60px;height:60px;border-radius:50%;margin:0 auto 12px;display:grid;place-items:center;
+      background:linear-gradient(150deg,var(--accent-1),var(--accent-2));color:#fff;box-shadow:0 12px 28px rgba(59,109,255,.3)}
+    .file-drop .ico svg{width:28px;height:28px}
+    .file-drop b{display:block;font-size:16px}
+    .file-drop small{display:block;color:var(--muted);font-size:12px;margin-top:5px}
+    .file-chip{display:flex;align-items:center;gap:11px;margin-top:14px;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--panel-2)}
+    .file-chip .fi{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:linear-gradient(150deg,var(--accent-1),var(--accent-2));color:#fff;flex:0 0 auto}
+    .file-chip .fi svg{width:18px;height:18px}
+    .file-chip b{display:block;font-size:13.5px}
+    .file-chip small{display:block;color:var(--green);font-size:11.5px;margin-top:2px}
+
+    /* ---------- toast ---------- */
+    #toasts{position:fixed;left:0;right:0;bottom:calc(104px + var(--safe-b));z-index:80;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;padding:0 16px}
+    .toast{
+      max-width:460px;width:100%;display:flex;align-items:center;gap:10px;
+      background:var(--panel-solid);border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;
+      box-shadow:0 16px 40px rgba(0,0,0,.45);font-size:13px;font-weight:600;
+      animation:toastIn .26s var(--ease) both;
+    }
+    @keyframes toastIn{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+    .toast.leaving{opacity:0;transform:translateY(8px);transition:all .22s var(--ease)}
+    .toast .ti{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;flex:0 0 auto}
+    .toast .ti svg{width:14px;height:14px}
+    .toast.ok .ti{background:var(--green-soft);color:var(--green)}
+    .toast.err .ti{background:var(--red-soft);color:var(--red)}
+    .toast.info .ti{background:rgba(59,109,255,.16);color:var(--accent-1)}
+    .toast span{flex:1 1 auto;min-width:0;word-break:break-word}
+
+    /* ---------- banner ---------- */
+    .banner{
+      display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;margin-bottom:14px;
+      background:var(--red-soft);border:1px solid rgba(239,68,68,.35);color:var(--text);font-size:12.5px;font-weight:600;
+    }
+    .banner svg{width:17px;height:17px;color:var(--red);flex:0 0 auto}
+    .banner button{margin-left:auto;height:34px;padding:0 14px;border-radius:10px;border:0;cursor:pointer;
+      background:linear-gradient(100deg,#dc2626,#ef4444);color:#fff;font:700 12px var(--font)}
+    .spin{animation:spin 1s linear infinite}
+    @media (max-width:360px){
+      .chip{height:50px;font-size:15px}
+      .brand-text h1{font-size:20px}
+      .btn{height:56px;font-size:15px}
+    }
+  </style>
+</head>
+<body>
+<!-- ===== icon sprite (no network, no font) ===== -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.1 14.6a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.55V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1.03H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9.1A1.7 1.7 0 0 0 10.1 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1.03 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9.1a1.7 1.7 0 0 0 1.55 1.03H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.8 1.47z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/></symbol>
+  <symbol id="i-wifi-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l20 20"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/><path d="M10.71 5.05A16 16 0 0 1 22.58 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M18.5 14.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.5v15l13-7.5-13-7.5z"/></symbol>
+  <symbol id="i-square" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5.2l3.4 2"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v6.5c0 1.66 3.58 3 8 3s8-1.34 8-3V5.5"/><path d="M4 12v6.5c0 1.66 3.58 3 8 3s8-1.34 8-3V12"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10.5 5 5 5-5"/><path d="M4 20.5h16"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16.5V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20.5h16"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9.5 7V5.2c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7"/><path d="m6.5 7 .9 12.1c.05.7.6 1.2 1.3 1.2h6.6c.7 0 1.25-.5 1.3-1.2L18.5 7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 12.5 5 5L20 6.5"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10.5 18.5h3"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-battery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="8" width="17" height="9" rx="2.5"/><path d="M22 11v3"/><path d="m11.5 9.5-2 4h3l-1 3.5 3-4.5h-2.2l1.2-3z"/></symbol>
+  <symbol id="i-hdd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M2.5 14.5h19"/><path d="M7 17.8h.01"/><path d="M11 17.8h.01"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 5 7 7-7 7"/></symbol>
+  <symbol id="i-chev-l" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5-7 7 7 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12a8.5 8.5 0 1 1-2.7-6.2"/><path d="M20.5 3.5v5h-5"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7.5A2.5 2.5 0 0 0 5 5.5v13A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V8l-5-5z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-instagram" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5.5"/><circle cx="12" cy="12" r="4.2"/><path d="M17.4 6.6h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.6h.01"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 21 19H3l9-15.5z"/><path d="M12 9.5v4.5"/><path d="M12 17h.01"/></symbol>
+</svg>
+
+<div class="app">
+  <div id="net-banner" class="banner hidden">
+    <svg><use href="#i-alert"/></svg>
+    <span id="net-banner-text">Server se connect nahi ho paya</span>
+    <button type="button" id="net-retry">RETRY</button>
+  </div>
+
+  <!-- ======================= HOME ======================= -->
+  <section id="page-home" class="page">
+    <header class="head">
+      <div class="brand-mark"><svg><use href="#i-layers"/></svg></div>
+      <div class="brand-text">
+        <h1>Nexvo Mods</h1>
+        <p>Account Manager</p>
+      </div>
+      <button class="icon-btn" type="button" id="btn-theme-cycle" aria-label="Change theme">
+        <svg><use href="#i-sparkles"/></svg>
+      </button>
+      <button class="icon-btn" type="button" id="btn-bell" aria-label="Notifications">
+        <svg><use href="#i-bell"/></svg>
+        <span class="dot" id="bell-dot"></span>
+      </button>
+    </header>
+
+    <div class="stats">
+      <div class="stat t-total">
+        <div class="tile"><svg><use href="#i-users"/></svg></div>
+        <div class="lbl">Total Accounts</div>
+        <div class="val" id="stat-total">0</div>
+      </div>
+      <div class="stat t-online">
+        <div class="tile"><svg><use href="#i-wifi"/></svg></div>
+        <div class="lbl">Online</div>
+        <div class="val" id="stat-online">0</div>
+      </div>
+      <div class="stat t-offline">
+        <div class="tile"><svg><use href="#i-wifi-off"/></svg></div>
+        <div class="lbl">Offline</div>
+        <div class="val" id="stat-offline">0</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Select Accounts</h2>
+        <span class="pill accent" id="sel-pill">10 selected</span>
+      </div>
+      <div class="chips" id="gen-chips">
+        <button class="chip" type="button" data-count="10">10<span class="tick"><svg><use href="#i-check"/></svg></span></button>
+        <button class="chip" type="button" data-count="25">25<span class="tick"><svg><use href="#i-check"/></svg></span></button>
+        <button class="chip" type="button" data-count="40">40<span class="tick"><svg><use href="#i-check"/></svg></span></button>
+        <button class="chip" type="button" data-count="80">80<span class="tick"><svg><use href="#i-check"/></svg></span></button>
+        <button class="chip" type="button" data-count="100">100<span class="tick"><svg><use href="#i-check"/></svg></span></button>
+        <button class="chip" type="button" data-count="150">150<span class="tick"><svg><use href="#i-check"/></svg></span></button>
+        <button class="chip" type="button" data-count="200">200<span class="tick"><svg><use href="#i-check"/></svg></span></button>
+        <button class="chip" type="button" data-count="400">400<span class="tick"><svg><use href="#i-check"/></svg></span></button>
+        <button class="chip" type="button" data-count="500">500<span class="tick"><svg><use href="#i-check"/></svg></span></button>
+      </div>
+      <div class="srv-head"><b>Server Select</b><small id="srv-label">India (IND)</small></div>
+      <div class="srv-row" id="srv-chips">
+        <button class="srv is-on" type="button" data-region="IND">IND<small>India</small></button>
+        <button class="srv" type="button" data-region="BD">BD<small>Bangla</small></button>
+        <button class="srv" type="button" data-region="ID">ID<small>Indo</small></button>
+        <button class="srv" type="button" data-region="SG">SG<small>Singa</small></button>
+        <button class="srv" type="button" data-region="PK">PK<small>Pakistan</small></button>
+        <button class="srv" type="button" data-region="ME">ME<small>Mid East</small></button>
+        <button class="srv" type="button" data-region="VN">VN<small>Vietnam</small></button>
+        <button class="srv" type="button" data-region="TH">TH<small>Thailand</small></button>
+        <button class="srv" type="button" data-region="BR">BR<small>Brazil</small></button>
+        <button class="srv" type="button" data-region="SAC">SAC<small>S. America</small></button>
+        <button class="srv" type="button" data-region="ALL">ALL<small>All Server</small></button>
+      </div>
+      <div style="height:14px"></div>
+      <button class="btn btn-primary" type="button" id="btn-generate">
+        <svg><use href="#i-sparkles"/></svg>
+        <span>Generate Accounts</span>
+        <svg class="chev"><use href="#i-chev-r"/></svg>
+      </button>
+    </div>
+
+    <div class="card gen-card hidden" id="gen-card">
+      <div class="gen-top">
+        <div class="gen-ico"><svg><use href="#i-bolt"/></svg></div>
+        <div class="t">
+          <b id="gen-title">Generating accounts…</b>
+          <small id="gen-sub">Engine chal rahi hai</small>
+        </div>
+        <button class="btn-stop" type="button" id="gen-stop">
+          <svg><use href="#i-square"/></svg><span>Stop</span>
+        </button>
+      </div>
+      <div class="bar"><i id="gen-bar"></i></div>
+      <div class="gen-foot">
+        <span><b id="gen-done">0</b> / <b id="gen-req">0</b> accounts created</span>
+        <b id="gen-pct">0%</b>
+      </div>
+      <div class="gen-err hidden" id="gen-err"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Session</h2>
+        <span class="pill" id="session-pill">IDLE</span>
+      </div>
+      <div class="field">
+        <svg><use href="#i-bolt"/></svg>
+        <input id="map-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters"
+               spellcheck="false" placeholder="Map code daalo (e.g. #FREEFIRE…)" />
+        <button class="clr" type="button" id="map-clear" aria-label="Clear"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <button class="btn btn-green" type="button" id="btn-run">
+        <svg><use href="#i-play"/></svg>
+        <span id="run-label">Start</span>
+        <svg class="chev"><use href="#i-chev-r"/></svg>
+      </button>
+      <div style="height:10px"></div>
+      <button class="btn btn-ghost" type="button" id="btn-float">
+        <svg><use href="#i-phone"/></svg>
+        <span id="float-label">Start Floating Window</span>
+        <svg class="chev"><use href="#i-chev-r"/></svg>
+      </button>
+    </div>
+
+    <div class="mini-row">
+      <div class="mini">
+        <div class="tile"><svg><use href="#i-clock"/></svg></div>
+        <div><small>Total Uptime</small><b id="mini-uptime">00:00:00</b></div>
+      </div>
+      <div class="mini">
+        <div class="tile"><svg><use href="#i-db"/></svg></div>
+        <div><small>Accounts Created</small><b id="mini-created">0</b></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= ACCOUNTS ======================= -->
+  <section id="page-accounts" class="page hidden">
+    <header class="head">
+      <div class="page-title" style="flex:1 1 auto">
+        <h1>Accounts</h1>
+        <p><span id="acc-count-line">0 accounts</span> created</p>
+      </div>
+      <button class="icon-btn" type="button" id="btn-bell-2" aria-label="Notifications">
+        <svg><use href="#i-bell"/></svg>
+      </button>
+    </header>
+
+    <div class="acc-actions">
+      <button class="btn btn-ghost btn-sm" type="button" id="btn-import">
+        <svg><use href="#i-upload"/></svg><span>Import JSON</span>
+      </button>
+      <button class="btn btn-primary btn-sm" type="button" id="btn-export">
+        <svg><use href="#i-download"/></svg><span>Export JSON</span>
+      </button>
+    </div>
+
+    <div class="field">
+      <svg><use href="#i-search"/></svg>
+      <input id="acc-search" type="text" autocomplete="off" spellcheck="false" placeholder="UID / name search…" />
+      <button class="clr" type="button" id="acc-search-clear" aria-label="Clear"><svg><use href="#i-x"/></svg></button>
+    </div>
+
+    <div id="acc-list"></div>
+
+    <div class="pager" id="acc-pager">
+      <button type="button" id="btn-prev"><svg><use href="#i-chev-l"/></svg>Back</button>
+      <div class="info" id="acc-page-info">Page <b>1</b> of <b>1</b></div>
+      <button type="button" id="btn-next">Next<svg><use href="#i-chev-r"/></svg></button>
+    </div>
+    <div class="pager-note" id="acc-per-page">10 accounts per page</div>
+  </section>
+
+  <!-- ======================= SETTINGS ======================= -->
+  <section id="page-settings" class="page hidden">
+    <header class="head">
+      <div class="page-title" style="flex:1 1 auto">
+        <h1>Settings</h1>
+        <p>App preferences</p>
+      </div>
+      <button class="icon-btn" type="button" id="btn-bell-3" aria-label="Notifications">
+        <svg><use href="#i-settings"/></svg>
+      </button>
+    </header>
+
+    <div class="card">
+      <div class="card-head"><h2>App Theme</h2></div>
+      <div class="themes">
+        <button class="swatch" type="button" data-theme="dark">
+          <span class="ring"><span></span><i class="check"><svg><use href="#i-check"/></svg></i></span>
+          <small>Dark</small>
+        </button>
+        <button class="swatch" type="button" data-theme="light">
+          <span class="ring"><span></span><i class="check"><svg><use href="#i-check"/></svg></i></span>
+          <small>Light</small>
+        </button>
+        <button class="swatch" type="button" data-theme="blue">
+          <span class="ring"><span></span><i class="check"><svg><use href="#i-check"/></svg></i></span>
+          <small>Blue</small>
+        </button>
+        <button class="swatch" type="button" data-theme="purple">
+          <span class="ring"><span></span><i class="check"><svg><use href="#i-check"/></svg></i></span>
+          <small>Purple</small>
+        </button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Permissions</h2><span class="pill" id="perm-count">5 items</span></div>
+
+      <div class="row">
+        <div class="tile" style="color:#7aa2ff"><svg><use href="#i-phone"/></svg></div>
+        <div class="txt"><b>Floating Window</b><small>Show accounts over other apps</small></div>
+        <div class="switch" id="sw-float" role="switch" aria-checked="false"><i></i></div>
+      </div>
+
+      <div class="row">
+        <div class="tile" style="color:#a78bfa"><svg><use href="#i-bell"/></svg></div>
+        <div class="txt"><b>Notifications</b><small>Receive account alerts &amp; updates</small></div>
+        <button class="allow" type="button" id="perm-notif">Allow</button>
+      </div>
+
+      <div class="row">
+        <div class="tile" style="color:#38bdf8"><svg><use href="#i-hdd"/></svg></div>
+        <div class="txt"><b>Storage Access</b><small>Save and manage your accounts</small></div>
+        <button class="allow" type="button" id="perm-storage">Allow</button>
+      </div>
+
+      <div class="row">
+        <div class="tile" style="color:#34d399"><svg><use href="#i-layers"/></svg></div>
+        <div class="txt"><b>Overlay Permission</b><small>Display content on top of screen</small></div>
+        <button class="allow" type="button" id="perm-overlay">Allow</button>
+      </div>
+
+      <div class="row">
+        <div class="tile" style="color:#fbbf24"><svg><use href="#i-battery"/></svg></div>
+        <div class="txt"><b>Battery Optimization</b><small>Keep app running in background</small></div>
+        <button class="allow" type="button" id="perm-battery">Allow</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Social Media</h2></div>
+      <a class="social" href="https://instagram.com/rushikeshsapkal_96k" id="social-ig">
+        <div class="ig"><svg><use href="#i-instagram"/></svg></div>
+        <div class="txt" style="flex:1 1 auto;min-width:0">
+          <b style="display:block;font-size:14.5px">Instagram</b>
+          <small style="display:block;color:var(--muted);font-size:11.5px;margin-top:3px">@rushikeshsapkal_96k</small>
+        </div>
+        <svg style="width:18px;height:18px;color:var(--dim)"><use href="#i-chev-r"/></svg>
+      </a>
+    </div>
+
+    <div class="card">
+      <div class="ver">
+        <div class="tile" style="width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:var(--panel-2);border:1px solid var(--line);color:var(--accent-1)">
+          <svg style="width:19px;height:19px"><use href="#i-info"/></svg>
+        </div>
+        <b>App Version</b>
+        <span class="badge" id="ver-badge">v5.9</span>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ======================= TABBAR ======================= -->
+<nav class="tabbar">
+  <div class="tabs">
+    <button class="tab is-on" type="button" data-page="home">
+      <svg><use href="#i-home"/></svg><span>Home</span>
+    </button>
+    <button class="tab" type="button" data-page="accounts">
+      <svg><use href="#i-users"/></svg><span>Accounts</span>
+    </button>
+    <button class="tab" type="button" data-page="settings">
+      <svg><use href="#i-settings"/></svg><span>Settings</span>
+    </button>
+  </div>
+</nav>
+
+<!-- ======================= EXPORT MODAL ======================= -->
+<div class="modal-wrap hidden" id="modal-export">
+  <div class="backdrop" data-close="export"></div>
+  <div class="sheet">
+    <div class="sheet-head">
+      <div class="sheet-ico"><svg><use href="#i-download"/></svg></div>
+      <div>
+        <h3>Export Accounts</h3>
+        <p id="export-sub">0 accounts will be saved</p>
+      </div>
+    </div>
+    <label class="lbl" for="export-name">File Name</label>
+    <div class="field" style="margin-bottom:0">
+      <input id="export-name" type="text" autocomplete="off" spellcheck="false" placeholder="my_accounts" value="my_accounts" />
+      <span class="pill" style="padding:5px 10px">.json</span>
+    </div>
+    <div class="hint" id="export-hint">File will save as my_accounts.json</div>
+    <div class="btn-row">
+      <button class="btn btn-ghost btn-sm" type="button" data-close="export">Cancel</button>
+      <button class="btn btn-primary btn-sm" type="button" id="export-save">
+        <svg><use href="#i-download"/></svg><span>Save</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= IMPORT MODAL ======================= -->
+<div class="modal-wrap hidden" id="modal-import">
+  <div class="backdrop" data-close="import"></div>
+  <div class="sheet">
+    <div class="sheet-head">
+      <div class="sheet-ico"><svg><use href="#i-upload"/></svg></div>
+      <div>
+        <h3>Import Accounts</h3>
+        <p>Load accounts from a JSON file</p>
+      </div>
+    </div>
+    <div class="file-drop" id="import-drop">
+      <div class="ico"><svg><use href="#i-upload"/></svg></div>
+      <b>Choose JSON File</b>
+      <small>Tap to select from device</small>
+      <div style="margin-top:12px"><span class="pill"><svg style="width:12px;height:12px"><use href="#i-file"/></svg> .json &nbsp;•&nbsp; Max 10 MB</span></div>
+    </div>
+    <div class="file-chip hidden" id="import-file">
+      <div class="fi"><svg><use href="#i-file"/></svg></div>
+      <div style="flex:1 1 auto;min-width:0">
+        <b id="import-filename">file.json</b>
+        <small id="import-fileinfo">0 accounts found</small>
+      </div>
+      <svg style="width:20px;height:20px;color:var(--green)"><use href="#i-check"/></svg>
+    </div>
+    <input type="file" id="import-input" accept="application/json,.json,text/plain" style="display:none" />
+    <div class="btn-row" style="grid-template-columns:1fr">
+      <button class="btn btn-primary btn-sm" type="button" id="import-confirm" disabled>
+        <svg><use href="#i-upload"/></svg><span id="import-confirm-label">Import Accounts</span>
+      </button>
+    </div>
+    <div class="btn-row" style="grid-template-columns:1fr;margin-top:10px">
+      <button class="btn btn-ghost btn-sm" type="button" data-close="import">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<script>
+(function () {
+  'use strict';
+
+  /* ---------------------------------------------------------------
+     Helpers
+     --------------------------------------------------------------- */
+  function $(id) { return document.getElementById(id); }
+  function all(sel, root) { try { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); } catch (e) { return []; } }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function ico(name, size) {
+    return '<svg style="width:' + (size || 18) + 'px;height:' + (size || 18) + 'px"><use href="#i-' + name + '"/></svg>';
+  }
+  function clamp(n, a, b) { n = Number(n) || 0; return Math.max(a, Math.min(b, n)); }
+  function fmtClock(sec) {
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function num(v) { return Number(v || 0).toLocaleString ? Number(v || 0).toLocaleString('en-IN') : String(Number(v || 0)); }
+  function bridge() { try { return window.NexvoBridge || null; } catch (e) { return null; } }
+
+  /* Purane app ke default run parameters — behaviour same rakhne ke liye. */
+  var CFG = { maxMatches: 1000, rejoinDelay: 320, lifetime: 320 };
+
+  var themeMeta = {
+    dark: { bg: '#05061a' },
+    light: { bg: '#f3f6ff' },
+    blue: { bg: '#021a45' },
+    purple: { bg: '#1a0430' }
+  };
+
+  var S = {
+    token: '',
+    ready: false,
+    accounts: [],
+    accountsRev: -1,
+    status: {},
+    gen: {},
+    page: 1,
+    perPage: 10,
+    search: '',
+    genCount: 10,
+    region: 'IND',
+    sessionSec: 0,
+    fetchedElapsed: 0,
+    running: false,
+    importEntries: null,
+    exportContent: '',
+    genWasRunning: false
+  };
+
+  /* ---------------------------------------------------------------
+     Toasts
+     --------------------------------------------------------------- */
+  function toast(msg, kind) {
+    try {
+      var box = $('toasts');
+      if (!box) return;
+      kind = kind === 'ok' || kind === 'err' ? kind : 'info';
+      var name = kind === 'ok' ? 'check' : (kind === 'err' ? 'alert' : 'info');
+      var el = document.createElement('div');
+      el.className = 'toast ' + kind;
+      el.innerHTML = '<span class="ti">' + ico(name, 14) + '</span><span>' + esc(msg) + '</span>';
+      box.appendChild(el);
+      setTimeout(function () {
+        el.className += ' leaving';
+        setTimeout(function () { try { box.removeChild(el); } catch (e) {} }, 240);
+      }, 2900);
+    } catch (e) {}
+  }
+
+  /* ---------------------------------------------------------------
+     HTTP
+     --------------------------------------------------------------- */
+  function api(path, opts) {
+    opts = opts || {};
+    var headers = Object.assign({}, opts.headers || {});
+    if (S.token) headers['X-Auth-Token'] = S.token;
+    var body = opts.body;
+    if (body && typeof body !== 'string') { body = JSON.stringify(body); headers['Content-Type'] = 'application/json'; }
+    return fetch(path, {
+      method: opts.method || 'GET',
+      headers: headers,
+      body: body,
+      cache: 'no-store'
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        return { status: r.status, ok: r.ok, body: j || {} };
+      });
+    });
+  }
+
+  function login() {
+    return fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'craftland123' })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (j && j.ok && j.token) {
+        S.token = j.token;
+        try { localStorage.setItem('nx_token', j.token); } catch (e) {}
+        return true;
+      }
+      return false;
+    }).catch(function () { return false; });
+  }
+
+  function setBanner(show, msg) {
+    var b = $('net-banner');
+    if (!b) return;
+    if (show) {
+      var t = $('net-banner-text');
+      if (t && msg) t.textContent = msg;
+      b.classList.remove('hidden');
+    } else {
+      b.classList.add('hidden');
+    }
+  }
+
+  /* ---------------------------------------------------------------
+     Boot
+     --------------------------------------------------------------- */
+  function boot() {
+    setBanner(false);
+    var saved = '';
+    try { saved = localStorage.getItem('nx_token') || ''; } catch (e) {}
+    S.token = saved;
+    api('/api/status').then(function (r) {
+      if (r.status === 200) return true;
+      return login().then(function (ok) { return ok; });
+    }).then(function (ok) {
+      if (!ok) { setBanner(true, 'Server se connect nahi ho paya — engine start na ho to RETRY dabao'); return false; }
+      S.ready = true;
+      setBanner(false);
+      return Promise.all([refreshStatus(), refreshAccounts(), refreshGen(), refreshLicense()]).then(function () { return true; });
+    }).catch(function () {
+      setBanner(true, 'Server se connect nahi ho paya');
+    });
+  }
+
+  /* ---------------------------------------------------------------
+     Status / stats
+     --------------------------------------------------------------- */
+  function refreshStatus() {
+    return api('/api/status').then(function (r) {
+      if (r.status === 401) { S.token = ''; return login().then(refreshStatus); }
+      if (r.status !== 200 || !r.body) return;
+      var st = r.body;
+      S.status = st;
+      S.running = !!st.running;
+      S.fetchedElapsed = Number(st.elapsed || 0);
+      var c = st.id_counts || {};
+      var total = Number(st.account_count != null ? st.account_count : S.accounts.length) || 0;
+      var online = Number(c.online != null ? c.online : (Number(c.available || 0) + Number(c.in_match || 0))) || 0;
+      var offline = Math.max(0, total - online);
+      setText('stat-total', num(total));
+      setText('stat-online', num(online));
+      setText('stat-offline', num(offline));
+      setText('mini-created', num(total));
+      var pill = $('session-pill');
+      if (pill) {
+        pill.textContent = S.running ? 'RUNNING' : 'IDLE';
+        pill.className = 'pill' + (S.running ? ' accent' : '');
+      }
+      var run = $('btn-run');
+      var label = $('run-label');
+      if (run && label) {
+        label.textContent = S.running ? 'Stop' : 'Start';
+        run.className = 'btn ' + (S.running ? 'btn-red' : 'btn-green');
+        run.innerHTML = '<svg><use href="#i-' + (S.running ? 'square' : 'play') + '"/></svg>' +
+          '<span id="run-label">' + (S.running ? 'Stop' : 'Start') + '</span>' +
+          '<svg class="chev"><use href="#i-chev-r"/></svg>';
+      }
+      if (!S.running && st.account_count != null && S.accounts.length !== Number(st.account_count)) {
+        if (S.accountsRev !== Number(st.accounts_rev || 0)) refreshAccounts();
+      }
+      reportState(st, c);
+    }).catch(function () {});
+  }
+
+  function reportState(st, c) {
+    var b = bridge();
+    if (!b || !b.reportState) return;
+    try {
+      b.reportState(JSON.stringify({
+        running: !!st.running,
+        generating: !!(S.gen && S.gen.running),
+        joined: Number(st.joined || 0),
+        accounts: Number(st.account_count || S.accounts.length || 0),
+        available: Number(c.available || 0),
+        inMatch: Number(c.in_match || 0),
+        online: Number(c.available || 0) + Number(c.in_match || 0),
+        bound: Number(c.bound || 0)
+      }));
+    } catch (e) {}
+  }
+
+  function setText(id, v) {
+    var el = $(id);
+    if (el && el.textContent !== String(v)) el.textContent = String(v);
+  }
+
+  function tickClock() {
+    S.sessionSec += 1;
+    var sec = S.running ? S.fetchedElapsed : S.sessionSec;
+    setText('mini-uptime', fmtClock(sec));
+  }
+
+  /* ---------------------------------------------------------------
+     Accounts
+     --------------------------------------------------------------- */
+  function refreshAccounts() {
+    return api('/api/accounts').then(function (r) {
+      if (r.status === 401) { S.token = ''; return login().then(refreshAccounts); }
+      if (r.status !== 200) return;
+      var list = (r.body && r.body.accounts) || [];
+      S.accounts = list;
+      S.accountsRev = Number((r.body && r.body.rev) || 0);
+      renderAccounts();
+      setText('acc-count-line', num(list.length));
+    }).catch(function () {});
+  }
+
+  function accName(a) {
+    var n = (a && (a.ingame_name || a.nickname)) || '';
+    n = String(n).trim();
+    if (n) return n;
+    var uid = String((a && a.uid) || '');
+    return 'Account ' + (uid.length > 4 ? uid.slice(-4) : uid);
+  }
+  var REGION_NAMES = {
+    IND: 'India', BD: 'Bangladesh', ID: 'Indonesia', SG: 'Singapore', PK: 'Pakistan',
+    ME: 'Middle East', VN: 'Vietnam', TH: 'Thailand', BR: 'Brazil', SAC: 'South America',
+    ALL: 'All Servers'
+  };
+  function acctRegion(a) { return String((a && a.region) || '').trim().toUpperCase() || 'IND'; }
+  function setRegion(code) {
+    S.region = REGION_NAMES[code] ? code : 'IND';
+    all('#srv-chips .srv').forEach(function (b) {
+      b.classList.toggle('is-on', b.getAttribute('data-region') === S.region);
+    });
+    var lbl = $('srv-label');
+    if (lbl) lbl.textContent = (REGION_NAMES[S.region] || 'India') + ' (' + S.region + ')';
+    try { localStorage.setItem('nx_region', S.region); } catch (e) {}
+  }
+
+  function accOnline(a) { return a && (a.status === 'available' || a.status === 'in_match'); }
+  function accLetter(a) { var n = accName(a).replace(/[^A-Za-z0-9]/g, ''); return (n.charAt(0) || 'A').toUpperCase(); }
+  function filteredAccounts() {
+    var q = S.search.trim().toLowerCase();
+    if (!q) return S.accounts;
+    return S.accounts.filter(function (a) {
+      return String(a.uid || '').toLowerCase().indexOf(q) >= 0 ||
+        String(a.ingame_name || '').toLowerCase().indexOf(q) >= 0 ||
+        String(a.ingame_uid || '').toLowerCase().indexOf(q) >= 0 ||
+        String(a.nickname || '').toLowerCase().indexOf(q) >= 0;
+    });
+  }
+
+  function renderAccounts() {
+    var host = $('acc-list');
+    if (!host) return;
+    var list = filteredAccounts();
+    var pages = Math.max(1, Math.ceil(list.length / S.perPage));
+    if (S.page > pages) S.page = pages;
+    if (S.page < 1) S.page = 1;
+    var slice = list.slice((S.page - 1) * S.perPage, S.page * S.perPage);
+
+    if (!slice.length) {
+      host.innerHTML = '<div class="card empty">' + ico('users', 44) +
+        '<p>' + (S.accounts.length ? 'Koi account match nahi hua' : 'Abhi koi account nahi hai<br>Home se Generate Accounts dabao') + '</p></div>';
+    } else {
+      var html = '';
+      for (var i = 0; i < slice.length; i++) {
+        var a = slice[i];
+        var on = accOnline(a);
+        var running = !!(a.running || a.status === 'in_match');
+        var subtitle = [];
+        subtitle.push('<span class="dot2' + (on ? '' : ' off') + '"></span>');
+        subtitle.push('<span>' + (on ? 'Online' : 'Offline') + '</span>');
+        if (a.region) subtitle.push('<span class="tag">' + esc(String(a.region).toUpperCase()) + '</span>');
+        if (a.honour_score != null) subtitle.push('<span class="tag">HS ' + esc(a.honour_score) + '</span>');
+        html += '<div class="card acc-card" data-uid="' + esc(a.uid) + '">' +
+          '<div class="avatar">' + esc(accLetter(a)) +
+          '<span class="st ' + (on ? 'on' : 'off') + '"></span></div>' +
+          '<div class="acc-main">' +
+          '<div class="acc-name">' + esc(accName(a)) + '</div>' +
+          '<div class="acc-sub">' + subtitle.join('') + '</div>' +
+          '<div class="acc-stats">' +
+          '<div>UID<b>' + esc(String(a.uid || '').slice(-8)) + '</b></div>' +
+          '<div>Joined<b>' + esc(String(a.joined || 0)) + '</b></div>' +
+          '<div>Status<b style="color:' + (on ? 'var(--green)' : 'var(--dim)') + '">' + (on ? 'Live' : 'Idle') + '</b></div>' +
+          '</div></div>' +
+          '<div class="acc-btns">' +
+          (running
+            ? '<button class="b-pill b-stop" data-act="stop" data-uid="' + esc(a.uid) + '">' + ico('square', 14) + 'Stop</button>'
+            : '<button class="b-pill b-start" data-act="start" data-uid="' + esc(a.uid) + '">' + ico('play', 14) + 'Start</button>') +
+          '<button class="b-pill b-del" data-act="delete" data-uid="' + esc(a.uid) + '">' + ico('trash', 14) + 'Delete</button>' +
+          '</div></div>';
+      }
+      host.innerHTML = html;
+    }
+    var info = $('acc-page-info');
+    if (info) info.innerHTML = 'Page <b>' + S.page + '</b> of <b>' + pages + '</b>';
+    var prev = $('btn-prev'), next = $('btn-next');
+    if (prev) prev.disabled = S.page <= 1;
+    if (next) next.disabled = S.page >= pages;
+    var pager = $('acc-pager');
+    if (pager) pager.classList.toggle('hidden', !list.length);
+    setText('acc-per-page', S.perPage + ' accounts per page');
+  }
+
+  function accountAction(uid, act) {
+    if (!uid) return;
+    if (act === 'delete') {
+      if (!window.confirm('Ye account delete karna hai?\n\n' + uid)) return;
+      api('/api/account/delete', { method: 'POST', body: { uid: uid } }).then(function (r) {
+        var b = r.body || {};
+        toast(b.message || (r.ok ? 'Account delete ho gaya' : 'Delete fail'), r.ok ? 'ok' : 'err');
+        refreshAccounts(); refreshStatus();
+      }).catch(function () { toast('Delete fail', 'err'); });
+      return;
+    }
+    if (act === 'stop') {
+      api('/api/account/stop', { method: 'POST', body: { uid: uid } }).then(function (r) {
+        var b = r.body || {};
+        toast(b.message || (r.ok ? 'Account stop ho gaya' : 'Stop fail'), r.ok ? 'ok' : 'err');
+        refreshAccounts(); refreshStatus();
+      }).catch(function () { toast('Stop fail', 'err'); });
+      return;
+    }
+    var code = (val('map-code') || '').trim();
+    if (!code) { toast('Pehle map code daalo (Home)', 'err'); go('home'); return; }
+    var acc = null;
+    for (var i = 0; i < S.accounts.length; i++) { if (String(S.accounts[i].uid) === String(uid)) { acc = S.accounts[i]; break; } }
+    api('/api/account/start', {
+      method: 'POST',
+      body: {
+        uid: uid, map_code: code,
+        max_matches: CFG.maxMatches, rejoin_delay: CFG.rejoinDelay, lifetime: CFG.lifetime,
+        region: acctRegion(acc)
+      }
+    }).then(function (r) {
+      var b = r.body || {};
+      toast(b.message || (r.ok ? 'Account start ho gaya' : 'Start fail'), r.ok ? 'ok' : 'err');
+      refreshAccounts(); refreshStatus();
+    }).catch(function () { toast('Start fail', 'err'); });
+  }
+
+  function val(id) { var el = $(id); return el ? el.value : ''; }
+  function setVal(id, v) { var el = $(id); if (el) el.value = v; }
+
+  /* ---------------------------------------------------------------
+     Generation
+     --------------------------------------------------------------- */
+  function refreshGen() {
+    return api('/api/generate-accounts').then(function (r) {
+      if (r.status !== 200) return;
+      var g = r.body || {};
+      S.gen = g;
+      var card = $('gen-card');
+      var running = !!g.running;
+      var requested = Number(g.requested || 0);
+      var done = Number(g.done || 0);
+      if (card) {
+        if (running) card.classList.remove('hidden');
+        else if (S.genWasRunning) {
+          card.classList.remove('hidden');
+          setTimeout(function () { if (!(S.gen && S.gen.running)) card.classList.add('hidden'); }, 2600);
+        } else card.classList.add('hidden');
+      }
+      if (running && !S.genWasRunning) toast('Account generation start ho gayi', 'ok');
+      if (!running && S.genWasRunning) {
+        var msg = 'Generation complete — ' + done + ' accounts';
+        if (Number(g.failed || 0) > 0) msg += ' (' + g.failed + ' fail)';
+        toast(msg, done > 0 ? 'ok' : 'err');
+        refreshAccounts();
+      }
+      S.genWasRunning = running;
+
+      var pct = requested > 0 ? clamp(Math.round((done / requested) * 100), 0, 100) : 0;
+      var bar = $('gen-bar');
+      if (bar) bar.style.width = pct + '%';
+      setText('gen-pct', pct + '%');
+      setText('gen-done', done);
+      setText('gen-req', requested || '0');
+      setText('gen-title', running ? 'Generating accounts…' : 'Generation stopped');
+      var sub = running
+        ? (g.stop_requested ? 'Stop request bheja gaya…' : 'Engine accounts bana rahi hai')
+        : (done ? 'Last run: ' + done + ' created' : 'Engine idle hai');
+      setText('gen-sub', sub);
+      var err = String(g.error || g.last_error || '');
+      var errEl = $('gen-err');
+      if (errEl) {
+        errEl.textContent = err ? err.split('\n').slice(-3).join(' ') : '';
+        errEl.classList.toggle('hidden', !err);
+      }
+      if (running) setText('mini-created', num(Math.max(done, S.accounts.length)));
+    }).catch(function () {});
+  }
+
+  function startGeneration() {
+    var btn = $('btn-generate');
+    if (btn) btn.disabled = true;
+    toast('Generation start ho rahi hai… ' + S.genCount + ' accounts', 'info');
+    var genRegion = S.region === 'ALL' ? 'IND' : S.region;
+    api('/api/generate-accounts', { method: 'POST', body: { count: S.genCount, region: genRegion, threads: 128 } })
+      .then(function (r) {
+        var b = r.body || {};
+        toast(b.message || (r.ok ? 'Generation started' : 'Generate fail'), r.ok ? 'ok' : 'err');
+        S.genWasRunning = false;
+        refreshGen();
+      }).catch(function () { toast('Generate request fail', 'err'); })
+      .then(function () { setTimeout(function () { if (btn) btn.disabled = false; }, 1200); });
+  }
+
+  function stopGeneration() {
+    api('/api/generate-accounts/stop', { method: 'POST', body: {} }).then(function (r) {
+      var b = r.body || {};
+      toast(b.message || 'Stop bheja gaya', r.ok ? 'ok' : 'err');
+      refreshGen();
+    }).catch(function () { toast('Stop fail', 'err'); });
+  }
+
+  /* ---------------------------------------------------------------
+     Runner start / stop
+     --------------------------------------------------------------- */
+  function toggleRunner() {
+    var code = (val('map-code') || '').trim();
+    if (S.running) {
+      api('/api/stop', { method: 'POST', body: {} }).then(function (r) {
+        var b = r.body || {};
+        toast(b.message || 'Stopped', r.ok ? 'ok' : 'err');
+        refreshStatus();
+      }).catch(function () { toast('Stop fail', 'err'); });
+      return;
+    }
+    if (!code) {
+      toast('Pehle map code daalo', 'err');
+      var el = $('map-code');
+      if (el) el.focus();
+      return;
+    }
+    try { localStorage.setItem('nx_map', code); } catch (e) {}
+    var pool = S.accounts.filter(function (a) { return a.status !== 'banned'; });
+    if (S.region !== 'ALL') {
+      pool = pool.filter(function (a) { return acctRegion(a) === S.region; });
+    }
+    if (!pool.length) {
+      toast('Is server (' + S.region + ') ka koi account nahi — pehle generate/import karo', 'err');
+      return;
+    }
+    var uids = pool.map(function (a) { return a.uid; });
+    var btn = $('btn-run');
+    if (btn) btn.disabled = true;
+    api('/api/start', {
+      method: 'POST',
+      body: {
+        map_code: code,
+        max_matches: Math.max(CFG.maxMatches, uids.length || 1),
+        rejoin_delay: CFG.rejoinDelay,
+        lifetime: CFG.lifetime,
+        selected_uids: uids,
+        region: (S.region === 'ALL' ? '' : S.region)
+      }
+    }).then(function (r) {
+      var b = r.body || {};
+      toast(b.message || (r.ok ? 'Session started' : 'Start fail'), r.ok ? 'ok' : 'err');
+      refreshStatus();
+    }).catch(function () { toast('Start request fail', 'err'); })
+      .then(function () { if (btn) btn.disabled = false; });
+  }
+
+  /* ---------------------------------------------------------------
+     Floating window
+     --------------------------------------------------------------- */
+  function refreshFloat() {
+    var b = bridge();
+    var on = false;
+    try { on = !!(b && b.isFloating && b.isFloating()); } catch (e) { on = false; }
+    var lbl = $('float-label');
+    if (lbl) lbl.textContent = on ? 'Stop Floating Window' : 'Start Floating Window';
+    var sw = $('sw-float');
+    if (sw) {
+      sw.classList.toggle('on', on);
+      sw.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+  }
+
+  function toggleFloat() {
+    var b = bridge();
+    if (!b || !b.setFloating) { toast('Floating window sirf app me chalta hai', 'err'); return; }
+    try {
+      var hasOverlay = b.hasOverlay ? !!b.hasOverlay() : false;
+      if (!hasOverlay) {
+        if (b.requestOverlay) b.requestOverlay();
+        toast('Overlay permission do — phir floating window on hoga', 'info');
+        return;
+      }
+      var on = b.isFloating ? !!b.isFloating() : false;
+      b.setFloating(!on);
+      toast(on ? 'Floating window band ho gaya' : 'Floating window on ho gaya', 'ok');
+      setTimeout(refreshFloat, 400);
+    } catch (e) { toast('Floating window fail', 'err'); }
+  }
+
+  /* ---------------------------------------------------------------
+     Permissions (settings)
+     --------------------------------------------------------------- */
+  function refreshPerms() {
+    var b = bridge();
+    var overlayOk = false, notifOk = false, battOk = false;
+    try { overlayOk = !!(b && b.hasOverlay && b.hasOverlay()); } catch (e) {}
+    try { notifOk = !!(b && b.hasNotificationPermission && b.hasNotificationPermission()); } catch (e) {}
+    try { battOk = !!(b && b.isIgnoringBatteryOptimizations && b.isIgnoringBatteryOptimizations()); } catch (e) {}
+    setPermBtn('perm-overlay', overlayOk);
+    setPermBtn('perm-notif', notifOk);
+    setPermBtn('perm-battery', battOk);
+    setPermBtn('perm-storage', true);
+    var items = 5, done = (overlayOk ? 1 : 0) + (notifOk ? 1 : 0) + (battOk ? 1 : 0) + 1;
+    setText('perm-count', done + ' / ' + items + ' allowed');
+    refreshFloat();
+  }
+  function setPermBtn(id, ok) {
+    var el = $(id);
+    if (!el) return;
+    el.textContent = ok ? 'Allowed' : 'Allow';
+    el.className = 'allow' + (ok ? ' ok' : '');
+  }
+
+  function bindPerms() {
+    var b = bridge();
+    on('perm-overlay', function () {
+      if (!b || !b.requestOverlay) { toast('Sirf app me available', 'err'); return; }
+      try { b.requestOverlay(); } catch (e) {}
+      toast('Overlay permission screen khul rahi hai', 'info');
+      setTimeout(refreshPerms, 1200);
+    });
+    on('perm-notif', function () {
+      if (!b || !b.requestNotification) { toast('Sirf app me available', 'err'); return; }
+      try { b.requestNotification(); } catch (e) {}
+      toast('Notification permission maang raha hai', 'info');
+      setTimeout(refreshPerms, 1200);
+    });
+    on('perm-storage', function () {
+      toast('Export "Download/NexvoMods" folder me save hota hai', 'ok');
+    });
+    on('perm-battery', function () {
+      if (!b || !b.requestBattery) { toast('Sirf app me available', 'err'); return; }
+      try { b.requestBattery(); } catch (e) {}
+      toast('Battery optimization screen khul rahi hai', 'info');
+      setTimeout(refreshPerms, 1500);
+    });
+    on('sw-float', toggleFloat);
+  }
+
+  /* ---------------------------------------------------------------
+     Theme
+     --------------------------------------------------------------- */
+  var themeOrder = ['dark', 'light', 'blue', 'purple'];
+  function applyTheme(name) {
+    if (themeOrder.indexOf(name) < 0) name = 'dark';
+    document.documentElement.setAttribute('data-theme', name);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', (themeMeta[name] || themeMeta.dark).bg);
+    try { localStorage.setItem('nx_theme', name); } catch (e) {}
+    all('.swatch').forEach(function (s) { s.classList.toggle('is-on', s.getAttribute('data-theme') === name); });
+  }
+  function cycleTheme() {
+    var cur = document.documentElement.getAttribute('data-theme') || 'dark';
+    var i = themeOrder.indexOf(cur);
+    var next = themeOrder[(i + 1) % themeOrder.length];
+    applyTheme(next);
+    toast('Theme: ' + next.charAt(0).toUpperCase() + next.slice(1), 'ok');
+  }
+
+  /* ---------------------------------------------------------------
+     Export / import
+     --------------------------------------------------------------- */
+  function openExport() {
+    var sub = $('export-sub');
+    if (sub) sub.textContent = S.accounts.length + ' accounts will be saved';
+    showModal('export');
+  }
+  function doExport() {
+    var name = (val('export-name') || 'my_accounts').replace(/[^A-Za-z0-9_\- ]/g, '').trim() || 'my_accounts';
+    var btn = $('export-save');
+    if (btn) btn.disabled = true;
+    api('/api/accounts/export').then(function (r) {
+      var body = r.body || {};
+      var list = body.accounts || [];
+      if (!r.ok || !list.length) {
+        toast(r.ok ? 'Export ke liye koi account nahi' : 'Export fail', 'err');
+        return;
+      }
+      var content = JSON.stringify(list, null, 2);
+      var b = bridge();
+      if (b && b.saveFile) {
+        var res = '';
+        try { res = b.saveFile(name + '.json', content) || ''; } catch (e) { res = ''; }
+        if (res) { toast(res, 'ok'); hideModal('export'); return; }
+      }
+      try {
+        var blob = new Blob([content], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = name + '.json';
+        document.body.appendChild(a); a.click();
+        setTimeout(function () { try { URL.revokeObjectURL(url); document.body.removeChild(a); } catch (e) {} }, 1500);
+        toast('File download ho gayi: ' + name + '.json', 'ok');
+        hideModal('export');
+      } catch (e) { toast('File save nahi hui', 'err'); }
+    }).catch(function () { toast('Export fail', 'err'); })
+      .then(function () { if (btn) btn.disabled = false; });
+  }
+
+  function openImport() {
+    S.importEntries = null;
+    var chip = $('import-file');
+    if (chip) chip.classList.add('hidden');
+    var confirmBtn = $('import-confirm');
+    if (confirmBtn) confirmBtn.disabled = true;
+    var lbl = $('import-confirm-label');
+    if (lbl) lbl.textContent = 'Import Accounts';
+    showModal('import');
+  }
+
+  function readImportFile(file) {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { toast('File 10 MB se badi hai', 'err'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var txt = String(reader.result || '');
+      var data = null;
+      try { data = JSON.parse(txt); } catch (e) { toast('JSON invalid hai', 'err'); return; }
+      var arr = null;
+      if (Array.isArray(data)) arr = data;
+      else if (data && typeof data === 'object') {
+        var keys = Object.keys(data);
+        for (var i = 0; i < keys.length; i++) { if (Array.isArray(data[keys[i]])) { arr = data[keys[i]]; break; } }
+        if (!arr && (data.uid || data.username)) arr = [data];
+        if (!arr) {
+          var vals = keys.map(function (k) { return data[k]; });
+          if (vals.length && vals.every(function (v) { return typeof v === 'string'; })) {
+            arr = keys.map(function (k) { return { uid: k, password: data[k] }; });
+          }
+        }
+      }
+      arr = (arr || []).filter(function (x) { return x && typeof x === 'object' && (x.uid || x.username || x.id); });
+      if (!arr.length) { toast('File me koi account nahi mila', 'err'); return; }
+      S.importEntries = arr;
+      var chip = $('import-file');
+      if (chip) chip.classList.remove('hidden');
+      setText('import-filename', file.name || 'accounts.json');
+      setText('import-fileinfo', arr.length + ' accounts found');
+      var confirmBtn = $('import-confirm');
+      if (confirmBtn) confirmBtn.disabled = false;
+      var lbl = $('import-confirm-label');
+      if (lbl) lbl.textContent = 'Import ' + arr.length + ' Accounts';
+    };
+    reader.onerror = function () { toast('File read nahi hui', 'err'); };
+    reader.readAsText(file);
+  }
+
+  function doImport() {
+    var entries = S.importEntries || [];
+    if (!entries.length) { toast('Pehle file choose karo', 'err'); return; }
+    var btn = $('import-confirm');
+    if (btn) btn.disabled = true;
+    api('/api/accounts', { method: 'POST', body: { accounts: entries, manual: true } }).then(function (r) {
+      var b = r.body || {};
+      if (r.ok) {
+        toast((b.added != null ? b.added : entries.length) + ' accounts import ho gaye' +
+          (b.skipped_duplicates ? ' · ' + b.skipped_duplicates + ' duplicate skip' : ''), 'ok');
+        hideModal('import');
+        refreshAccounts(); refreshStatus();
+      } else {
+        toast(b.error || b.message || 'Import fail', 'err');
+      }
+    }).catch(function () { toast('Import fail', 'err'); })
+      .then(function () { if (btn) btn.disabled = false; });
+  }
+
+  /* ---------------------------------------------------------------
+     Modal + page helpers
+     --------------------------------------------------------------- */
+  function showModal(name) {
+    var m = $('modal-' + name);
+    if (m) m.classList.remove('hidden');
+  }
+  function hideModal(name) {
+    var m = $('modal-' + name);
+    if (m) m.classList.add('hidden');
+  }
+  function go(page) {
+    ['home', 'accounts', 'settings'].forEach(function (p) {
+      var el = $('page-' + p);
+      if (el) el.classList.toggle('hidden', p !== page);
+    });
+    all('.tab').forEach(function (t) { t.classList.toggle('is-on', t.getAttribute('data-page') === page); });
+    try { window.scrollTo(0, 0); } catch (e) {}
+    if (page === 'accounts') refreshAccounts();
+    if (page === 'settings') refreshPerms();
+    if (page === 'home') refreshStatus();
+  }
+
+  function on(id, fn) {
+    var el = $(id);
+    if (!el) return;
+    el.addEventListener('click', function (ev) {
+      try { fn(ev); } catch (e) { try { console.error(e); } catch (x) {} }
+    });
+  }
+
+  function bindUI() {
+    /* tabs */
+    all('.tab').forEach(function (t) {
+      t.addEventListener('click', function () { go(t.getAttribute('data-page')); });
+    });
+
+    /* home */
+    on('btn-theme-cycle', cycleTheme);
+    all('#gen-chips .chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        S.genCount = Number(chip.getAttribute('data-count')) || 10;
+        all('#gen-chips .chip').forEach(function (c) { c.classList.toggle('is-on', c === chip); });
+        setText('sel-pill', S.genCount + ' selected');
+    var savedRegion = 'IND';
+    try { savedRegion = localStorage.getItem('nx_region') || 'IND'; } catch (e) {}
+    setRegion(savedRegion);
+      });
+    });
+    all('#srv-chips .srv').forEach(function (b) {
+      b.addEventListener('click', function () {
+        setRegion(b.getAttribute('data-region'));
+        toast('Server: ' + (REGION_NAMES[S.region] || 'India'), 'ok');
+      });
+    });
+    on('btn-generate', startGeneration);
+    on('gen-stop', stopGeneration);
+    on('btn-run', toggleRunner);
+    on('btn-float', toggleFloat);
+    on('map-clear', function () { setVal('map-code', ''); try { localStorage.removeItem('nx_map'); } catch (e) {} });
+    ['btn-bell', 'btn-bell-2', 'btn-bell-3'].forEach(function (id) {
+      on(id, function () { showInfo(); });
+    });
+
+    /* accounts */
+    on('btn-export', openExport);
+    on('btn-import', openImport);
+    on('acc-search', function () {});
+    var searchEl = $('acc-search');
+    if (searchEl) {
+      searchEl.addEventListener('input', function () { S.search = searchEl.value || ''; S.page = 1; renderAccounts(); });
+    }
+    on('acc-search-clear', function () { setVal('acc-search', ''); S.search = ''; S.page = 1; renderAccounts(); });
+    on('btn-prev', function () { if (S.page > 1) { S.page -= 1; renderAccounts(); } });
+    on('btn-next', function () { S.page += 1; renderAccounts(); });
+
+    var list = $('acc-list');
+    if (list) {
+      list.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
+        if (!btn) return;
+        var uid = btn.getAttribute('data-uid');
+        var act = btn.getAttribute('data-act');
+        accountAction(uid, act);
+      });
+    }
+
+    /* settings */
+    all('.swatch').forEach(function (s) {
+      s.addEventListener('click', function () {
+        applyTheme(s.getAttribute('data-theme'));
+        toast('Theme: ' + s.getAttribute('data-theme'), 'ok');
+      });
+    });
+    bindPerms();
+
+    /* modals */
+    all('[data-close]').forEach(function (el) {
+      el.addEventListener('click', function () { hideModal(el.getAttribute('data-close')); });
+    });
+    on('export-save', doExport);
+    var nameEl = $('export-name');
+    if (nameEl) {
+      nameEl.addEventListener('input', function () {
+        var n = (nameEl.value || 'my_accounts');
+        setText('export-hint', 'File will save as ' + n + '.json');
+      });
+    }
+    on('import-drop', function () { var i = $('import-input'); if (i) i.click(); });
+    var fileEl = $('import-input');
+    if (fileEl) {
+      fileEl.addEventListener('change', function () {
+        if (fileEl.files && fileEl.files[0]) readImportFile(fileEl.files[0]);
+      });
+    }
+    on('import-confirm', doImport);
+    on('net-retry', boot);
+    on('social-ig', function (ev) {
+      var b = bridge();
+      if (b && b.retry) { /* no-op, link handled natively */ }
+    });
+  }
+
+  function showInfo() {
+    api('/api/license').then(function (r) {
+      var d = r.body || {};
+      var txt = 'Nexvo Mods v' + (d.version || '5.9');
+      if (d.expiry) txt += ' · expiry ' + d.expiry;
+      if (d.days_left != null) txt += ' · ' + d.days_left + ' din baaki';
+      toast(txt, 'info');
+      var dot = $('bell-dot');
+      if (dot) dot.classList.add('hidden');
+    }).catch(function () { toast('Nexvo Mods v5.9', 'info'); });
+  }
+
+  function refreshLicense() {
+    return api('/api/license').then(function (r) {
+      var d = r.body || {};
+      /* Badge hamesha app build version dikhata hai (backend licence version se
+         alag ho sakta hai), isliye yahan overwrite nahi karte. */
+      if (d && d.version) S.licenseVersion = d.version;
+    }).catch(function () {});
+  }
+
+  /* ---------------------------------------------------------------
+     Loops
+     --------------------------------------------------------------- */
+  function loop(fn, ms) {
+    var busy = false;
+    function run() {
+      if (busy || document.hidden) { return; }
+      busy = true;
+      Promise.resolve(fn()).catch(function () {}).then(function () { busy = false; });
+    }
+    setInterval(run, ms);
+    run();
+  }
+
+  function boot2() {
+    applyTheme((function () { try { return localStorage.getItem('nx_theme') || 'dark'; } catch (e) { return 'dark'; } })());
+    for (var i = 0; i < 9; i++) {
+      (function (chip) {
+        if (Number(chip.getAttribute('data-count')) === S.genCount) chip.classList.add('is-on');
+      })(all('#gen-chips .chip')[i]);
+    }
+    setText('sel-pill', S.genCount + ' selected');
+    try {
+      var savedMap = localStorage.getItem('nx_map') || '';
+      if (savedMap) setVal('map-code', savedMap);
+    } catch (e) {}
+    var mapEl = $('map-code');
+    if (mapEl) {
+      mapEl.addEventListener('change', function () {
+        try { localStorage.setItem('nx_map', (mapEl.value || '').trim()); } catch (e) {}
+      });
+    }
+    bindUI();
+    refreshFloat();
+    refreshPerms();
+    boot();
+    tickClock();
+    setInterval(tickClock, 1000);
+    loop(refreshStatus, 1600);
+    loop(refreshGen, 1400);
+    loop(refreshAccounts, 5000);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) { refreshStatus(); refreshAccounts(); refreshGen(); refreshFloat(); refreshPerms(); }
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot2);
+  } else {
+    boot2();
+  }
+})();
+</script>
+</body>
+</html>
