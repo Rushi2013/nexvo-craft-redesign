@@ -72,6 +72,96 @@ def api(path, data=None, token=None, timeout=60):
         return json.loads(r.read().decode("utf-8", "ignore") or "{}")
 
 
+_tunnel = {"proc": None, "url": "", "log": None}
+
+
+def start_tunnel():
+    """Cloudflare quick tunnel — BINA account public HTTPS URL.
+
+    `cloudflared tunnel --url http://127.0.0.1:PORT` ek random
+    https://xxxx.trycloudflare.com URL deta hai. Isse panel internet se khul
+    jata hai (GitHub runner ke andar se), koi Cloudflare login nahi chahiye.
+    """
+    if os.environ.get("TUNNEL", "1").strip().lower() in ("0", "false", "no", "off"):
+        return ""
+    import re
+    import urllib.request
+    binary = os.path.join(DATA_DIR, "cloudflared")
+    try:
+        if not os.path.exists(binary):
+            log("cloudflared download...")
+            urllib.request.urlretrieve(
+                "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64",
+                binary)
+            os.chmod(binary, 0o755)
+    except Exception as exc:
+        log("cloudflared download fail:", str(exc)[:90])
+        return ""
+    try:
+        fh = open(os.path.join(DATA_DIR, "tunnel.log"), "w+", encoding="utf-8")
+        proc = subprocess.Popen([binary, "tunnel", "--no-autoupdate", "--url", BASE],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, bufsize=1)
+    except Exception as exc:
+        log("tunnel start fail:", str(exc)[:90])
+        return ""
+    _tunnel["proc"] = proc
+    _tunnel["log"] = fh
+    pat = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+    t0 = time.time()
+    while time.time() - t0 < 90 and not _stop.is_set():
+        line = proc.stdout.readline() if proc.stdout else ""
+        if not line:
+            if proc.poll() is not None:
+                break
+            time.sleep(0.2)
+            continue
+        try:
+            fh.write(line)
+            fh.flush()
+        except Exception:
+            pass
+        m = pat.search(line)
+        if m:
+            _tunnel["url"] = m.group(0)
+            return m.group(0)
+    return ""
+
+
+def stop_tunnel():
+    proc = _tunnel.get("proc")
+    if proc and proc.poll() is None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=10)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+    _tunnel["proc"] = None
+
+
+def publish(url: str) -> None:
+    """URL + login ko GitHub job summary me likho (user wahin se khol sakta hai)."""
+    if not url:
+        return
+    lines = ["## NEXVO panel live", "", f"- URL: {url}", f"- Login: `{USER}` / `{PASS}`",
+             "", "Panel sirf is chunk ke chalne tak live rahega (next run = naya URL)."]
+    text = "\n".join(lines) + "\n"
+    try:
+        path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if path:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(text)
+    except Exception:
+        pass
+    print("\n" + "=" * 60)
+    print("  PANEL URL : " + url)
+    print("  LOGIN     : " + USER + " / " + PASS)
+    print("=" * 60, flush=True)
+
+
 def login():
     for _ in range(40):
         try:
@@ -161,6 +251,7 @@ def main():
         log("server start fail")
         return 2
     globals()["BASE"] = "http://127.0.0.1:%d" % port
+    globals()["BASE"] = globals()["BASE"]
     threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.5},
                      daemon=True, name="chunk-http").start()
     log("panel:", BASE)
@@ -177,6 +268,13 @@ def main():
 
     token = login()
     log("login:", "ok" if token else "FAIL")
+
+    url = start_tunnel()
+    if url:
+        publish(url)
+        log("tunnel:", url)
+    else:
+        log("tunnel: nahi bana (panel local 127.0.0.1:%d par hai)" % port)
     generation(token)
 
     t_start = time.time()
@@ -198,6 +296,7 @@ def main():
             time.sleep(min(30, left))
 
     stop_runner()
+    stop_tunnel()
     try:
         srv.shutdown()
         srv.server_close()

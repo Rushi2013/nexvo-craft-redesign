@@ -1,31 +1,31 @@
-# NEXVO MODS — 24x7 panel (GitHub Actions chunk runner)
+# NEXVO MODS — 24x7 panel + engine (GitHub Actions chunk runner)
 #
-# Kaise chalta hai:
-#   har 5 ghante cron -> ek job ~5h25m chalti hai (runner.py craftland farm loop)
-#   concurrency group = ek waqt me sirf ek job, is liye coverage lagbhag continuous
-#   state (accounts.json) har run ke baad ENCRYPTED artifact me save hota hai
-#   aur agla run wahin se resume karta hai -> browser/phone ka koi role nahi
+# Har run me:
+#   1. pichhla state (accounts) restore  -> data/
+#   2. panel server + engine boot (127.0.0.1)
+#   3. Cloudflare quick tunnel se PUBLIC HTTPS URL banta hai (koi account nahi chahiye)
+#   4. runner.py craftland map farm chalata hai (saare map codes, likes, craft points)
+#   5. state wapas artifact me save -> agla run wahin se continue
 #
-# Zaroori: repo PUBLIC ho (public repo = unlimited standard minutes).
-# Private repo = 2000 min/month, 24x7 ke liye kaafi nahi.
+# URL + login har run ke "Summary" me likha aata hai (aur log me bhi).
 #
-# Secrets (Settings -> Secrets -> Actions):
-#   STATE_KEY        koi lamba random password (state encrypt/decrypt)
-#   CRAFTLAND_PASS   panel password (optional)
-#   GEN_COUNT        (optional/vars) shuru me kitne accounts generate karne hain
+# Secrets (optional):
+#   STATE_KEY      state ko AES-256 encrypt karne ke liye (public repo me zaroori)
+#   CRAFTLAND_PASS panel password (nahi diya to har run random banta hai)
 
 name: panel-24x7
 
 on:
   schedule:
-    - cron: "0 */5 * * *"      # har 5 ghante
+    - cron: "0 */5 * * *"        # har 5 ghante
   push:
     paths:
-      - ".github/workflows/panel-24x7.yml"   # sirf test run (2 min)
+      - ".github/workflows/panel-24x7.yml"   # test run (2 min)
+      - "server/chunk_runner.py"
   workflow_dispatch:
     inputs:
       minutes:
-        description: "Kitne minute ka chunk (test ke liye 2-5 daalo, normal 325)"
+        description: "Chunk minutes (test = 2-5, normal = 325)"
         required: false
         default: "325"
 
@@ -42,7 +42,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
-      # CHUNK_SECONDS run step me set hota hai (push test = 2 min, normal = 325 min)
       NEXVO_DATA_DIR: ${{ github.workspace }}/data
       CRAFTLAND_USER: admin
       CRAFTLAND_PASS: ${{ secrets.CRAFTLAND_PASS }}
@@ -50,6 +49,7 @@ jobs:
       GEN_COUNT: ${{ vars.GEN_COUNT || '0' }}
       GEN_REGION: IND
       STATE_KEY: ${{ secrets.STATE_KEY }}
+      TUNNEL: "1"
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
 
@@ -63,8 +63,18 @@ jobs:
       - name: Install deps
         run: pip install -r server/requirements.txt
 
-      - name: Restore encrypted state (agar pichhla run hua tha)
-        if: env.STATE_KEY != ''
+      - name: Panel password
+        run: |
+          if [ -n "${CRAFTLAND_PASS:-}" ]; then
+            echo "[i] secret password use ho raha hai"
+          else
+            PASS=$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 16)
+            echo "::add-mask::$PASS"
+            echo "CRAFTLAND_PASS=$PASS" >> "$GITHUB_ENV"
+            echo "[i] naya random panel password bana"
+          fi
+
+      - name: Restore state (pichhla run)
         continue-on-error: true
         run: |
           set -x
@@ -72,37 +82,46 @@ jobs:
           echo "artifact: $AID"
           [ -z "$AID" ] && exit 0
           gh api "repos/$REPO/actions/artifacts/$AID/zip" > /tmp/state.zip || exit 0
-          unzip -o /tmp/state.zip -d /tmp/state || exit 0
-          ENC=$(find /tmp/state -name 'state.enc' | head -1)
-          [ -z "$ENC" ] && exit 0
-          openssl enc -d -aes-256-cbc -pbkdf2 -in "$ENC" -out /tmp/state.tar -pass env:STATE_KEY || exit 0
-          mkdir -p data && tar -xf /tmp/state.tar -C data
+          unzip -o /tmp/state.zip -d /tmp/state >/dev/null || exit 0
+          mkdir -p data
+          if [ -n "${STATE_KEY:-}" ] && [ -f /tmp/state/state.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -in /tmp/state/state.enc -out /tmp/state.tar -pass env:STATE_KEY || exit 0
+          elif [ -f /tmp/state/state.tar ]; then
+            cp /tmp/state/state.tar /tmp/state.tar
+          else
+            exit 0
+          fi
+          tar -xf /tmp/state.tar -C data || true
           ls -la data | head
 
-      - name: Run chunk (panel + engine)
+      - name: Run chunk (panel + tunnel + engine)
         run: |
           set -e
-          SECS=19500                # 5h25m (schedule)
-          if [ "${{ github.event_name }}" = "push" ]; then SECS=120; fi          # test
+          SECS=19500                      # 5h25m (schedule)
+          if [ "${{ github.event_name }}" = "push" ]; then SECS=150; fi
           if [ -n "${{ github.event.inputs.minutes }}" ]; then SECS=$((${{ github.event.inputs.minutes }} * 60)); fi
           export CHUNK_SECONDS=$SECS
-          if [ -z "${CRAFTLAND_PASS:-}" ]; then export CRAFTLAND_PASS=craftland123; fi
           echo "chunk: ${CHUNK_SECONDS}s"
           python server/chunk_runner.py
 
-      - name: Save encrypted state
-        if: always() && env.STATE_KEY != ''
+      - name: Save state
+        if: always()
         run: |
           set -e
-          mkdir -p data
+          mkdir -p data /tmp/out
           tar -cf /tmp/state.tar -C data . || true
-          openssl enc -aes-256-cbc -pbkdf2 -salt -in /tmp/state.tar -out /tmp/state.enc -pass env:STATE_KEY
-          mkdir -p /tmp/out && cp /tmp/state.enc /tmp/out/state.enc
+          if [ -n "${STATE_KEY:-}" ]; then
+            openssl enc -aes-256-cbc -pbkdf2 -salt -in /tmp/state.tar -out /tmp/out/state.enc -pass env:STATE_KEY
+          else
+            cp /tmp/state.tar /tmp/out/state.tar
+          fi
+          ls -l /tmp/out
 
       - uses: actions/upload-artifact@v5
-        if: always() && env.STATE_KEY != ''
+        if: always()
         with:
           name: nexvo-state
-          path: /tmp/out/state.enc
+          path: /tmp/out/*
           retention-days: 30
           if-no-files-found: warn
+          overwrite: true
