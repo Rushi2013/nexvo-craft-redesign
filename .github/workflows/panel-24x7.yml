@@ -1,0 +1,94 @@
+# NEXVO MODS — 24x7 panel (GitHub Actions chunk runner)
+#
+# Kaise chalta hai:
+#   har 5 ghante cron -> ek job ~5h25m chalti hai (runner.py craftland farm loop)
+#   concurrency group = ek waqt me sirf ek job, is liye coverage lagbhag continuous
+#   state (accounts.json) har run ke baad ENCRYPTED artifact me save hota hai
+#   aur agla run wahin se resume karta hai -> browser/phone ka koi role nahi
+#
+# Zaroori: repo PUBLIC ho (public repo = unlimited standard minutes).
+# Private repo = 2000 min/month, 24x7 ke liye kaafi nahi.
+#
+# Secrets (Settings -> Secrets -> Actions):
+#   STATE_KEY        koi lamba random password (state encrypt/decrypt)
+#   CRAFTLAND_PASS   panel password (optional)
+#   GEN_COUNT        (optional/vars) shuru me kitne accounts generate karne hain
+
+name: panel-24x7
+
+on:
+  schedule:
+    - cron: "0 */5 * * *"      # har 5 ghante
+  workflow_dispatch:
+
+concurrency:
+  group: nexvo-panel
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  chunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      CHUNK_SECONDS: "19500"          # 5h25m
+      NEXVO_DATA_DIR: ${{ github.workspace }}/data
+      CRAFTLAND_USER: admin
+      CRAFTLAND_PASS: ${{ secrets.CRAFTLAND_PASS }}
+      CRAFTLAND_JWT_AUTOCHECK: "0"
+      GEN_COUNT: ${{ vars.GEN_COUNT || '0' }}
+      GEN_REGION: IND
+      STATE_KEY: ${{ secrets.STATE_KEY }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: pip install -r server/requirements.txt
+
+      - name: Restore encrypted state (agar pichhla run hua tha)
+        if: env.STATE_KEY != ''
+        continue-on-error: true
+        run: |
+          set -x
+          AID=$(gh api "repos/$REPO/actions/artifacts?name=nexvo-state&per_page=1" -q '.artifacts[0].id // empty' || true)
+          echo "artifact: $AID"
+          [ -z "$AID" ] && exit 0
+          gh api "repos/$REPO/actions/artifacts/$AID/zip" > /tmp/state.zip || exit 0
+          unzip -o /tmp/state.zip -d /tmp/state || exit 0
+          ENC=$(find /tmp/state -name 'state.enc' | head -1)
+          [ -z "$ENC" ] && exit 0
+          openssl enc -d -aes-256-cbc -pbkdf2 -in "$ENC" -out /tmp/state.tar -pass env:STATE_KEY || exit 0
+          mkdir -p data && tar -xf /tmp/state.tar -C data
+          ls -la data | head
+
+      - name: Run chunk (panel + engine)
+        run: |
+          if [ -z "$CRAFTLAND_PASS" ]; then export CRAFTLAND_PASS=craftland123; fi
+          python server/chunk_runner.py
+
+      - name: Save encrypted state
+        if: always() && env.STATE_KEY != ''
+        run: |
+          set -e
+          mkdir -p data
+          tar -cf /tmp/state.tar -C data . || true
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in /tmp/state.tar -out /tmp/state.enc -pass env:STATE_KEY
+          mkdir -p /tmp/out && cp /tmp/state.enc /tmp/out/state.enc
+
+      - uses: actions/upload-artifact@v5
+        if: always() && env.STATE_KEY != ''
+        with:
+          name: nexvo-state
+          path: /tmp/out/state.enc
+          retention-days: 30
+          if-no-files-found: warn

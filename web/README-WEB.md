@@ -107,3 +107,44 @@ Phone off = band; isliye 24x7 ke liye VPS better.
 - Public URL par **strong password** + Cloudflare Access lagao.
 - `CRAFTLAND_JWT_AUTOCHECK=0` default hai — purana API tumhare accounts ke uid+password
   `ff-jwt-api.lovable.app` ko bhejta tha, ab band.
+
+---
+
+## 6. 24x7 ke 3 pakke raaste (jo repo me already hain)
+
+| Raasta | Kitna 24x7 | Kharcha | File |
+|---|---|---|---|
+| **VPS / Oracle Always-Free + systemd** | 100% (crash/reboot par auto-restart) | ₹0–500/mo | `deploy/setup-vps.sh` |
+| **GitHub Actions chunk runner** | ~lagbhag continuous (5h25m chunk, har 5 ghante) | ₹0 (public repo) | `.github/workflows/panel-24x7.yml` + `server/chunk_runner.py` |
+| **Cloudflare Worker cron watchdog** | engine nahi chalata; panel ko jagata hai + Telegram alert + GitHub dispatch | ₹0 | `deploy/cloudflare/worker.js` |
+
+### 6.1 VPS (recommended — asli 24x7)
+```bash
+sudo bash deploy/setup-vps.sh
+# output me random panel password aata hai; phir Cloudflare Tunnel se public URL
+```
+
+### 6.2 GitHub Actions chunk runner
+1. Repo **public** karo (free unlimited minutes; private = 2000 min/mo).
+2. `Settings → Secrets → Actions` me: `STATE_KEY` (lamba random), `CRAFTLAND_PASS` (optional).
+3. Chalu ho jayega: `cron "0 */5 * * *"` → job ~5h25m chalti hai → agla run resume karta hai.
+4. Accounts `data/` me rehte hain, har run ke baad **AES-256 encrypted artifact** me save hote hain
+   (public repo me plain credentials kabhi nahi jaate).
+5. Manual start: `Actions → panel-24x7 → Run workflow`.
+
+Limit: GitHub scheduled cron kabhi 5–20 min late ho sakta hai; concurrency group ki wajah se
+do jobs overlap nahi karte, is liye beech me chhota gap aa sakta hai — "lagbhag 24x7".
+Bilkul zero-gap chahiye to VPS.
+
+### 6.3 Cloudflare Worker (cron) — tumhare Telegram bot wala pattern
+- Worker `cron "*\/5 * * * *"` par: panel ko **ping** (free host sleep se bachao),
+  **down ho to Telegram alert**, aur chahe to **GitHub workflow dispatch** (GitHub ke
+  cron se zyada time-punctual).
+- Worker ke andar engine **nahi** chalega: V8 isolate me **UDP socket, threads, 128 MB+ RAM**
+  nahi milti. Isi liye Telegram bot chal gaya tha (stateless HTTP polling) par ye bot nahi chalega.
+- Deploy: `deploy/cloudflare/worker.js` paste + variables (`PANEL_URL`, optional `TG_TOKEN`,
+  `TG_CHAT`, `GH_TOKEN`, `GH_REPO`, `GH_WORKFLOW`) + Cron Trigger.
+
+### 6.4 Free-host sleep se bachao
+Render/Fly/Railway free plan 15 min idle par sleep karte hain — Worker cron ka ping
+(`*\/5 * * * *`) unhe jagaye rakhta hai; phir bhi cold start possible hai. Pakka 24x7 = VPS.

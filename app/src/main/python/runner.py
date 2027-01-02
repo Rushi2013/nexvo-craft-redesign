@@ -1,6 +1,10 @@
-import urllib.request, urllib.error, json, pathlib, time, sys, collections
+import os, urllib.request, urllib.error, json, pathlib, time, sys, collections
 
-BASE = 'http://127.0.0.1:8765'
+# Panel URL + login env se override ho sakte hain (web server / GitHub Actions).
+# Default wahi hai jo APK ke andar tha, is liye app par koi asar nahi.
+BASE = os.environ.get('NEXVO_PANEL_BASE') or 'http://127.0.0.1:8765'
+PANEL_USER = os.environ.get('CRAFTLAND_USER') or 'admin'
+PANEL_PASS = os.environ.get('CRAFTLAND_PASS') or 'craftland123'
 ORIG = pathlib.Path(r'C:\Users\pc\Downloads\Telegram Desktop\CRAFTLAND_WEB\CRAFTLAND_WEB\CRAFTLAND_WEB\CRAFTLAND_WEB')
 SRC = pathlib.Path(r'C:\Users\pc\Documents\Default Project\CRAFTLAND_WEB')
 MAPS = [
@@ -48,7 +52,7 @@ TOK = None
 
 def _login():
     global TOK
-    _data = json.dumps({'username': 'admin', 'password': 'craftland123'}).encode()
+    _data = json.dumps({'username': PANEL_USER, 'password': PANEL_PASS}).encode()
     _r = urllib.request.Request(BASE + '/api/login', data=_data, method='POST',
                                 headers={'Content-Type': 'application/json'})
     with urllib.request.urlopen(_r, timeout=20) as x:
